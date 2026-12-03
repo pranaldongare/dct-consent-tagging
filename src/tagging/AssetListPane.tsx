@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { hasNativePreview, type AssetType } from '../folder';
 import { createTypedBlobUrl, safeRevokeBlobUrl } from '../viewers';
-import { getAssetStatusInfo } from './selectors';
+import { getAssetStatusInfo, type KnownPersonIds } from './selectors';
 import type {
   AssetStatusVariant,
   AssetTagState,
@@ -33,6 +33,7 @@ interface AssetListPaneProps {
   typeFilter: TaggingFilterType;
   searchQuery: string;
   widthPx: number;
+  knownPersonIds?: KnownPersonIds;
   onSelectAsset: (assetId: string) => void;
   onStatusFilterChange: (filter: TaggingFilterStatus) => void;
   onTypeFilterChange: (filter: TaggingFilterType) => void;
@@ -150,13 +151,15 @@ interface AssetListRowProps {
   file?: File;
   isSelected: boolean;
   fixedHeightPx?: number;
+  knownPersonIds?: KnownPersonIds;
   onSelectAsset: (assetId: string) => void;
 }
 
 const AssetListRow: React.FC<AssetListRowProps> = React.memo(
-  ({ asset, file, isSelected, fixedHeightPx, onSelectAsset }) => {
-    const statusInfo = getAssetStatusInfo(asset);
+  ({ asset, file, isSelected, fixedHeightPx, knownPersonIds, onSelectAsset }) => {
+    const statusInfo = getAssetStatusInfo(asset, knownPersonIds);
     const showSecondaryDecisionPills =
+      statusInfo.primaryStatus === 'withdrawn' ||
       statusInfo.primaryStatus === 'not_fully_reviewed' ||
       statusInfo.primaryStatus === 'changed' ||
       statusInfo.primaryStatus === 'missing';
@@ -235,6 +238,7 @@ export const AssetListPane: React.FC<AssetListPaneProps> = ({
   typeFilter,
   searchQuery,
   widthPx,
+  knownPersonIds,
   onSelectAsset,
   onStatusFilterChange,
   onTypeFilterChange,
@@ -366,6 +370,7 @@ export const AssetListPane: React.FC<AssetListPaneProps> = ({
               <option value="no_person">No person</option>
               <option value="missing">Missing</option>
               <option value="changed">Changed</option>
+              <option value="withdrawn">Not on current list</option>
               <option value="deleted">Deleted</option>
             </select>
           </div>
@@ -437,6 +442,7 @@ export const AssetListPane: React.FC<AssetListPaneProps> = ({
               file={fileLookup.get(asset.assetId)}
               isSelected={asset.assetId === activeAssetId}
               fixedHeightPx={isVirtualized ? VIRTUAL_ROW_HEIGHT_PX : undefined}
+              knownPersonIds={knownPersonIds}
               onSelectAsset={onSelectAsset}
             />
           ))

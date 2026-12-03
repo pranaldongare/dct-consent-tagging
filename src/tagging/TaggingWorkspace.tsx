@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, HardDrive } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, HardDrive, UserX } from 'lucide-react';
 import type { AggregateProgress, AssetType } from '../folder';
 import type { ConsentedListResult } from '../list';
 import { CenterViewerPane, type ViewerKeyboardActions } from '../viewers';
@@ -82,11 +82,24 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     filteredAssets,
     activeAsset,
     stats,
+    knownPersonIds,
+    withdrawnResets,
+    resetWithdrawnPersons,
     fileLookup,
     saves,
     saveStatus,
     flushProgress,
   } = controller;
+
+  const [confirmingWithdrawnBatch, setConfirmingWithdrawnBatch] = useState(false);
+  const withdrawnTagCount = withdrawnResets.reduce(
+    (total, reset) => total + reset.personIds.length,
+    0
+  );
+  const activeWithdrawnPersonIds =
+    (activeAsset &&
+      withdrawnResets.find((reset) => reset.assetId === activeAsset.assetId)?.personIds) ||
+    [];
 
   const [leftWidth, setLeftWidth] = useState(290);
   const [rightWidth, setRightWidth] = useState(350);
@@ -353,6 +366,69 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
         </div>
       </div>
 
+      {/* Participants no longer on the loaded consented list (e.g. consent withdrawn) */}
+      {withdrawnResets.length > 0 && (
+        <div
+          role="alert"
+          data-testid="withdrawn-batch-banner"
+          className="bg-red-50 border-b border-red-300 px-4 py-2 text-xs text-red-900 flex items-center justify-between gap-3 flex-shrink-0"
+        >
+          <div className="flex items-start space-x-1.5">
+            <UserX className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-700" />
+            <span data-testid="withdrawn-batch-summary">
+              {withdrawnResets.length === 1 ? '1 asset has' : `${withdrawnResets.length} assets have`}{' '}
+              {withdrawnTagCount === 1 ? '1 tagged participant' : `${withdrawnTagCount} tagged participants`}{' '}
+              who {withdrawnTagCount === 1 ? 'is' : 'are'} not on the current consented list (consent
+              withdrawn or removed). Resetting removes those tags and counts each as a bystander;
+              the assets will be held until redacted or deleted.
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button
+              type="button"
+              data-testid="withdrawn-show-btn"
+              onClick={() => dispatch({ type: 'SET_STATUS_FILTER', filter: 'withdrawn' })}
+              className="px-2 py-1 rounded border border-red-300 bg-white text-red-800 hover:bg-red-100"
+            >
+              Show affected
+            </button>
+            {confirmingWithdrawnBatch ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="withdrawn-batch-confirm-btn"
+                  onClick={() => {
+                    setConfirmingWithdrawnBatch(false);
+                    resetWithdrawnPersons();
+                  }}
+                  className="px-2 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800"
+                >
+                  Confirm reset of {withdrawnResets.length}{' '}
+                  {withdrawnResets.length === 1 ? 'asset' : 'assets'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="withdrawn-batch-cancel-btn"
+                  onClick={() => setConfirmingWithdrawnBatch(false)}
+                  className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                data-testid="withdrawn-batch-reset-btn"
+                onClick={() => setConfirmingWithdrawnBatch(true)}
+                className="px-2 py-1 rounded border border-red-400 bg-white text-red-800 font-medium hover:bg-red-100"
+              >
+                Reset all…
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Three-Pane Tagging Area */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <AssetListPane
@@ -364,6 +440,7 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
           typeFilter={state.typeFilter}
           searchQuery={state.assetSearchQuery}
           widthPx={leftWidth}
+          knownPersonIds={knownPersonIds}
           onSelectAsset={handleSelectAsset}
           onStatusFilterChange={(filter: TaggingFilterStatus) =>
             dispatch({ type: 'SET_STATUS_FILTER', filter })
@@ -500,6 +577,11 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             dispatch({ type: 'TOGGLE_NO_PERSON', assetId: activeAsset.assetId });
           }}
           onRequestNewList={() => void handleBack()}
+          withdrawnPersonIds={activeWithdrawnPersonIds}
+          onResetWithdrawnPersons={() => {
+            if (!activeAsset) return;
+            resetWithdrawnPersons([activeAsset.assetId]);
+          }}
         />
       </div>
     </div>

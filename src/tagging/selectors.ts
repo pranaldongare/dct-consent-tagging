@@ -8,6 +8,42 @@ import type {
   WorkspaceStats,
 } from './types';
 
+/**
+ * The person_ids on the currently loaded consented list. When it is undefined (no list loaded)
+ * no tag is treated as withdrawn.
+ */
+export type KnownPersonIds = ReadonlySet<string>;
+
+export function buildKnownPersonIds(
+  list: { people: ReadonlyArray<{ personId: string }> } | null | undefined
+): KnownPersonIds | undefined {
+  if (!list) {
+    return undefined;
+  }
+  return new Set(list.people.map((person) => person.personId));
+}
+
+/**
+ * Tagged person_ids that are no longer on the loaded consented list, e.g. because the person
+ * withdrew consent and a fresh list was imported. Such a tag would fail E04 on save.
+ */
+export function getWithdrawnPersonIds(
+  asset: AssetTagState,
+  knownPersonIds?: KnownPersonIds
+): string[] {
+  if (!knownPersonIds || asset.state === 'deleted') {
+    return [];
+  }
+  return asset.personIds.filter((personId) => !knownPersonIds.has(personId));
+}
+
+export function hasWithdrawnPersons(
+  asset: AssetTagState,
+  knownPersonIds?: KnownPersonIds
+): boolean {
+  return getWithdrawnPersonIds(asset, knownPersonIds).length > 0;
+}
+
 export function isMediaReviewType(assetType: AssetType): boolean {
   return assetType === 'video' || assetType === 'audio';
 }
@@ -23,11 +59,14 @@ export function isBystanderOnly(asset: AssetTagState): boolean {
   return asset.personIds.length === 0 && asset.bystanderCount > 0 && !asset.noPerson;
 }
 
-export function isAssetDone(asset: AssetTagState): boolean {
+export function isAssetDone(asset: AssetTagState, knownPersonIds?: KnownPersonIds): boolean {
   if (asset.state === 'deleted') {
     return true;
   }
   if (asset.presenceStatus === 'missing' || asset.presenceStatus === 'changed') {
+    return false;
+  }
+  if (hasWithdrawnPersons(asset, knownPersonIds)) {
     return false;
   }
   if (isBystanderOnly(asset)) {
@@ -40,9 +79,12 @@ export function isAssetDone(asset: AssetTagState): boolean {
   return isMediaReviewSatisfied(asset);
 }
 
-export function getAssetStatusInfo(asset: AssetTagState): AssetStatusInfo {
+export function getAssetStatusInfo(
+  asset: AssetTagState,
+  knownPersonIds?: KnownPersonIds
+): AssetStatusInfo {
   const hasBystanders = asset.bystanderCount > 0;
-  const done = isAssetDone(asset);
+  const done = isAssetDone(asset, knownPersonIds);
 
   if (asset.state === 'deleted') {
     return {
@@ -69,6 +111,16 @@ export function getAssetStatusInfo(asset: AssetTagState): AssetStatusInfo {
       primaryStatus: 'changed',
       label: 'changed — check tags',
       variant: 'warning',
+      isDone: false,
+      hasBystanders,
+    };
+  }
+
+  if (hasWithdrawnPersons(asset, knownPersonIds)) {
+    return {
+      primaryStatus: 'withdrawn',
+      label: 'not on current list — reset tags',
+      variant: 'error',
       isDone: false,
       hasBystanders,
     };
@@ -125,13 +177,14 @@ export function getAssetStatusInfo(asset: AssetTagState): AssetStatusInfo {
 
 export function matchesStatusFilter(
   asset: AssetTagState,
-  statusFilter: TaggingFilterStatus
+  statusFilter: TaggingFilterStatus,
+  knownPersonIds?: KnownPersonIds
 ): boolean {
   switch (statusFilter) {
     case 'all':
       return true;
     case 'not_done':
-      return !isAssetDone(asset);
+      return !isAssetDone(asset, knownPersonIds);
     case 'untagged':
       return (
         asset.state === 'active' &&
@@ -152,6 +205,8 @@ export function matchesStatusFilter(
       return asset.state === 'active' && asset.presenceStatus === 'missing';
     case 'changed':
       return asset.state === 'active' && asset.presenceStatus === 'changed';
+    case 'withdrawn':
+      return asset.state === 'active' && hasWithdrawnPersons(asset, knownPersonIds);
     case 'deleted':
       return asset.state === 'deleted';
   }
@@ -161,7 +216,8 @@ export function filterWorkspaceAssets(
   assets: AssetTagState[],
   statusFilter: TaggingFilterStatus,
   typeFilter: TaggingFilterType,
-  searchQuery: string
+  searchQuery: string,
+  knownPersonIds?: KnownPersonIds
 ): AssetTagState[] {
   const q = searchQuery.trim().toLowerCase();
 
@@ -169,7 +225,7 @@ export function filterWorkspaceAssets(
     if (typeFilter !== 'all' && asset.assetType !== typeFilter) {
       return false;
     }
-    if (!matchesStatusFilter(asset, statusFilter)) {
+    if (!matchesStatusFilter(asset, statusFilter, knownPersonIds)) {
       return false;
     }
     if (q && !asset.assetId.toLowerCase().includes(q)) {
@@ -179,7 +235,10 @@ export function filterWorkspaceAssets(
   });
 }
 
-export function computeWorkspaceStats(assets: AssetTagState[]): WorkspaceStats {
+export function computeWorkspaceStats(
+  assets: AssetTagState[],
+  knownPersonIds?: KnownPersonIds
+): WorkspaceStats {
   let doneCount = 0;
   let untaggedCount = 0;
   let taggedCount = 0;
@@ -189,6 +248,7 @@ export function computeWorkspaceStats(assets: AssetTagState[]): WorkspaceStats {
   let notReviewedCount = 0;
   let missingCount = 0;
   let changedCount = 0;
+  let withdrawnCount = 0;
   let deletedCount = 0;
 
   for (const asset of assets) {
@@ -203,7 +263,10 @@ export function computeWorkspaceStats(assets: AssetTagState[]): WorkspaceStats {
     if (asset.presenceStatus === 'changed') {
       changedCount++;
     }
-    if (isAssetDone(asset)) {
+    if (hasWithdrawnPersons(asset, knownPersonIds)) {
+      withdrawnCount++;
+    }
+    if (isAssetDone(asset, knownPersonIds)) {
       doneCount++;
     }
     if (isMediaReviewType(asset.assetType) && !isMediaReviewSatisfied(asset)) {
@@ -235,6 +298,7 @@ export function computeWorkspaceStats(assets: AssetTagState[]): WorkspaceStats {
     notReviewedCount,
     missingCount,
     changedCount,
+    withdrawnCount,
     deletedCount,
   };
 }

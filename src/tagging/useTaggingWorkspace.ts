@@ -11,10 +11,14 @@ import {
   INITIAL_TAGGING_WORKSPACE_STATE,
   taggingReducer,
   type TaggingAction,
+  type WithdrawnPersonReset,
 } from './reducer';
 import {
+  buildKnownPersonIds,
   computeWorkspaceStats,
   filterWorkspaceAssets,
+  getWithdrawnPersonIds,
+  type KnownPersonIds,
 } from './selectors';
 import type {
   AssetTagState,
@@ -40,6 +44,12 @@ export interface TaggingWorkspaceController {
   activeAsset: AssetTagState | null;
   activeIngestedAsset: IngestedAsset | null;
   stats: WorkspaceStats;
+  /** person_ids on the loaded consented list; undefined while no list is loaded */
+  knownPersonIds: KnownPersonIds | undefined;
+  /** Assets whose tagged people include someone no longer on the loaded list */
+  withdrawnResets: WithdrawnPersonReset[];
+  /** Remove those tags and count each removed person as a bystander; all assets when omitted */
+  resetWithdrawnPersons: (assetIds?: string[]) => void;
   fileLookup: Map<string, File>;
   saves: ProgressSaveEntry[];
   saveStatus: ProgressSaveStatus;
@@ -149,15 +159,42 @@ export function useTaggingWorkspace({
     return map;
   }, [assets]);
 
+  const knownPersonIds = useMemo(() => buildKnownPersonIds(consentedList), [consentedList]);
+
+  const withdrawnResets = useMemo<WithdrawnPersonReset[]>(() => {
+    const resets: WithdrawnPersonReset[] = [];
+    for (const asset of state.assets) {
+      const personIds = getWithdrawnPersonIds(asset, knownPersonIds);
+      if (personIds.length > 0) {
+        resets.push({ assetId: asset.assetId, personIds });
+      }
+    }
+    return resets;
+  }, [state.assets, knownPersonIds]);
+
+  const resetWithdrawnPersons = useCallback(
+    (assetIds?: string[]) => {
+      const wanted = assetIds ? new Set(assetIds) : null;
+      const resets = wanted
+        ? withdrawnResets.filter((reset) => wanted.has(reset.assetId))
+        : withdrawnResets;
+      if (resets.length > 0) {
+        dispatch({ type: 'RESET_WITHDRAWN_PERSONS', resets });
+      }
+    },
+    [withdrawnResets]
+  );
+
   const filteredAssets = useMemo(
     () =>
       filterWorkspaceAssets(
         state.assets,
         state.statusFilter,
         state.typeFilter,
-        state.assetSearchQuery
+        state.assetSearchQuery,
+        knownPersonIds
       ),
-    [state.assets, state.statusFilter, state.typeFilter, state.assetSearchQuery]
+    [state.assets, state.statusFilter, state.typeFilter, state.assetSearchQuery, knownPersonIds]
   );
 
   const activeAsset = useMemo(
@@ -170,7 +207,10 @@ export function useTaggingWorkspace({
     [activeAsset, ingestedLookup]
   );
 
-  const stats = useMemo(() => computeWorkspaceStats(state.assets), [state.assets]);
+  const stats = useMemo(
+    () => computeWorkspaceStats(state.assets, knownPersonIds),
+    [state.assets, knownPersonIds]
+  );
 
   // Debounced (1s) identifiers-only write to .dct-progress.json whenever tags/hashes change
   useEffect(() => {
@@ -276,6 +316,9 @@ export function useTaggingWorkspace({
     activeAsset,
     activeIngestedAsset,
     stats,
+    knownPersonIds,
+    withdrawnResets,
+    resetWithdrawnPersons,
     fileLookup,
     saves,
     saveStatus,

@@ -1,6 +1,6 @@
 # Acceptance tests
 
-Sixteen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
+Seventeen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
 `examples/sample-collection/` into a temporary folder; Playwright grants folder access through
 a test hook. Synthetic data only.
 
@@ -22,5 +22,6 @@ a test hook. Synthetic data only.
 | T-14 | Scale and warnings | A generated 1 000-file folder opens, hashes in the background with the workspace responsive (switching assets under 200 ms), and saves; an asset named after a list person triggers the filename warning; a project last saved 8 days ago shows the list-deletion reminder | R-04, R-30, R-37 |
 | T-15 | Viewers by type | `VID-0005.mp4` plays and is not done until played to the end (or "reviewed outside the app" is confirmed and recorded); `AUD-0006.wav` likewise, and the panel heading reads "heard in this recording"; `SNS-0007.csv` shows its first lines; `DOC-0008.pdf` opens in the PDF viewer; a renamed `.mkv` and a `.heic` image show the no-preview fallback and can still be tagged | R-39–R-41 |
 | T-16 | Files are never touched | After a full tag-and-save run, every asset's SHA-256, size and last-modified time are unchanged; the only new files in the folder are the sheet and `.dct-progress.json`; a generated 4 GB video hashes in the background with the workspace responsive | R-04, R-38 |
+| T-17 | Withdrawn participant | After tagging Synthetic Person 001 on IMG-0001.png (with 002) and IMG-0002.png (alone), loading the sample list without 001's row shows a banner counting 2 assets, a *Not on current list* chip with no ✕ and both assets not done; cancelling a reset changes nothing; confirming the reset on IMG-0001.png keeps 002 and sets the bystander count to 1; *Reset all…* then leaves IMG-0002.png *bystander only — delete this file* | R-42 |
 
 `python -m unittest tools/test_validate_export.py` (20 tests) keeps passing throughout.

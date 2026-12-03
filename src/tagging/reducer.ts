@@ -23,6 +23,15 @@ export const INITIAL_TAGGING_WORKSPACE_STATE: TaggingWorkspaceState = {
   personSearchQuery: '',
 };
 
+/**
+ * Tags to reset on one asset because their person_id is no longer on the loaded consented list
+ * (for example, the person withdrew consent and a fresh list was imported).
+ */
+export interface WithdrawnPersonReset {
+  assetId: string;
+  personIds: string[];
+}
+
 export type TaggingAction =
   | {
       type: 'SYNC_ASSETS';
@@ -34,6 +43,7 @@ export type TaggingAction =
   | { type: 'SELECT_ASSET'; assetId: string }
   | { type: 'ADD_PERSON_TAG'; assetId: string; personId: string; isSelectable?: boolean }
   | { type: 'REMOVE_PERSON_TAG'; assetId: string; personId: string }
+  | { type: 'RESET_WITHDRAWN_PERSONS'; resets: WithdrawnPersonReset[] }
   | { type: 'SET_BYSTANDER_COUNT'; assetId: string; count: number }
   | { type: 'INCREMENT_BYSTANDER'; assetId: string }
   | { type: 'DECREMENT_BYSTANDER'; assetId: string }
@@ -334,6 +344,43 @@ export function taggingReducer(
         };
       });
       return nextAssets === state.assets ? state : { ...state, assets: nextAssets };
+    }
+
+    case 'RESET_WITHDRAWN_PERSONS': {
+      // The withdrawn person still appears in the file but is no longer on the list, so they are
+      // now a bystander by definition. Their tag is removed and one bystander is counted for each
+      // removed person, so nobody who appears without consent is dropped (AGENTS.md rule 5).
+      const resetsById = new Map<string, Set<string>>();
+      for (const reset of action.resets) {
+        const ids = resetsById.get(reset.assetId) ?? new Set<string>();
+        for (const personId of reset.personIds) {
+          ids.add(personId);
+        }
+        resetsById.set(reset.assetId, ids);
+      }
+      if (resetsById.size === 0) {
+        return state;
+      }
+      let changed = false;
+      const nextAssets = state.assets.map((asset) => {
+        const toRemove = resetsById.get(asset.assetId);
+        if (!toRemove || asset.state === 'deleted') {
+          return asset;
+        }
+        const keptPersonIds = asset.personIds.filter((id) => !toRemove.has(id));
+        const removedCount = asset.personIds.length - keptPersonIds.length;
+        if (removedCount === 0) {
+          return asset;
+        }
+        changed = true;
+        return {
+          ...asset,
+          personIds: keptPersonIds,
+          noPerson: false,
+          bystanderCount: clampBystanderCount(asset.bystanderCount + removedCount),
+        };
+      });
+      return changed ? { ...state, assets: nextAssets } : state;
     }
 
     case 'SET_BYSTANDER_COUNT': {

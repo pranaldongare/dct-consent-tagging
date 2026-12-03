@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   X,
@@ -27,6 +27,10 @@ interface PeoplePanelProps {
   onDecrementBystander: () => void;
   onToggleNoPerson: () => void;
   onRequestNewList?: () => void;
+  /** Tagged person_ids on this asset that are no longer on the loaded consented list */
+  withdrawnPersonIds?: string[];
+  /** Remove those tags and count each removed person as a bystander (after confirmation) */
+  onResetWithdrawnPersons?: () => void;
 }
 
 export const PeoplePanel: React.FC<PeoplePanelProps> = ({
@@ -42,7 +46,15 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   onDecrementBystander,
   onToggleNoPerson,
   onRequestNewList,
+  withdrawnPersonIds = [],
+  onResetWithdrawnPersons,
 }) => {
+  const [confirmingWithdrawnReset, setConfirmingWithdrawnReset] = useState(false);
+  const activeAssetId = asset?.assetId ?? null;
+  useEffect(() => {
+    setConfirmingWithdrawnReset(false);
+  }, [activeAssetId]);
+
   // Fast lookup map for resolving selected person chips from in-memory consentedList
   const personLookup = useMemo(() => {
     const map = new Map<string, ConsentedPerson>();
@@ -200,6 +212,58 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             </span>
           </div>
 
+          {withdrawnPersonIds.length > 0 && (
+            <div
+              role="alert"
+              data-testid="withdrawn-persons-alert"
+              className="p-2.5 rounded border border-red-300 bg-red-50 text-xs text-red-900 space-y-2"
+            >
+              <div className="flex items-start space-x-1.5">
+                <UserX className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-red-700" />
+                <span>
+                  {withdrawnPersonIds.length === 1
+                    ? '1 tagged participant is'
+                    : `${withdrawnPersonIds.length} tagged participants are`}{' '}
+                  not on the current consented list (consent withdrawn or removed). Reset removes
+                  the tag and counts each of them as a bystander, so this asset will be held.
+                </span>
+              </div>
+              {onResetWithdrawnPersons &&
+                (confirmingWithdrawnReset ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="withdrawn-reset-confirm-btn"
+                      onClick={() => {
+                        setConfirmingWithdrawnReset(false);
+                        onResetWithdrawnPersons();
+                      }}
+                      className="px-2 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800"
+                    >
+                      Confirm reset
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="withdrawn-reset-cancel-btn"
+                      onClick={() => setConfirmingWithdrawnReset(false)}
+                      className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="withdrawn-reset-btn"
+                    onClick={() => setConfirmingWithdrawnReset(true)}
+                    className="px-2 py-1 rounded border border-red-400 bg-white text-red-800 font-medium hover:bg-red-100"
+                  >
+                    Reset tags…
+                  </button>
+                ))}
+            </div>
+          )}
+
           {asset.personIds.length === 0 ? (
             <div
               data-testid="no-selected-people-msg"
@@ -211,11 +275,24 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             <div data-testid="selected-people-chips" className="flex flex-wrap gap-1.5">
               {asset.personIds.map((personId) => {
                 const person = personLookup.get(personId);
-                const label = person
-                  ? person.contactHint
-                    ? `${person.displayName} (${person.contactHint})`
-                    : person.displayName
-                  : 'Participant';
+                if (!person) {
+                  // Not on the loaded list: flagged, and removable only through the reset above,
+                  // which records the person as a bystander instead of dropping them.
+                  return (
+                    <span
+                      key={personId}
+                      data-testid={`selected-person-chip-${personId}`}
+                      data-withdrawn="true"
+                      className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-50 text-red-900 border border-red-300"
+                    >
+                      <UserX className="w-3.5 h-3.5 text-red-700 flex-shrink-0" />
+                      <span>Not on current list</span>
+                    </span>
+                  );
+                }
+                const label = person.contactHint
+                  ? `${person.displayName} (${person.contactHint})`
+                  : person.displayName;
 
                 return (
                   <span
@@ -230,7 +307,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                         type="button"
                         data-testid={`remove-person-btn-${personId}`}
                         onClick={() => onRemovePerson(personId)}
-                        aria-label={`Remove ${person?.displayName ?? 'person'}`}
+                        aria-label={`Remove ${person.displayName}`}
                         className="p-0.5 rounded-full hover:bg-emerald-200 text-emerald-700 transition"
                       >
                         <X className="w-3 h-3" />

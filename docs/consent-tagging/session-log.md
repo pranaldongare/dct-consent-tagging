@@ -1,5 +1,46 @@
 # Session Log
 
+## 2026-12-03 — Flag and reset participants no longer on a fresh consented list (R-42, T-17)
+
+### What Changed
+- **Problem**: after a person withdrew consent and a fresh list for the same project was loaded,
+  their existing tags still showed as a generic "Participant" chip and the asset counted as done;
+  only the Review screen caught it (E09, since no `consent_id` can be looked up).
+- **Detection** (`src/tagging/selectors.ts`): `buildKnownPersonIds`, `getWithdrawnPersonIds`;
+  `isAssetDone`, `getAssetStatusInfo`, `filterWorkspaceAssets`, `computeWorkspaceStats` take an
+  optional set of the list's `person_id`s. An asset with such a tag is *not on current list — reset
+  tags* and not done; a new *Not on current list* state filter and `withdrawnCount` stat.
+- **Reset** (`src/tagging/reducer.ts`): `RESET_WITHDRAWN_PERSONS` removes those tags and adds one
+  bystander per removed person (capped at 20), so the person is never dropped (AGENTS.md rule 5);
+  the asset is held, or *bystander only* if nobody else was tagged.
+- **UI**: a banner above the panes counts affected assets with *Show affected* and *Reset all…*
+  (`TaggingWorkspace.tsx`); the people panel shows a red *Not on current list* chip with no ✕ and a
+  *Reset tags…* action (`PeoplePanel.tsx`). Both need a confirmation step. Review's not-done check
+  uses the same rule (`useReviewExport.ts`).
+- **Docs**: R-42 in use-cases.md, app-design.md §2.2, T-17 in acceptance-tests.md, user-guide.md §3,
+  README requirement range. Data contract, validator and golden cases unchanged.
+
+### Tests Passing
+- `npx tsc --noEmit`, `npm run lint`: pass.
+- `npm test`: **360/360 pass across 29 files** (355 existing + 5 in `tests/unit/tagging/withdrawnConsent.test.tsx`).
+- `python -m unittest tools/test_validate_export.py`: **20/20 pass**.
+- `e2e/withdrawn-consent.spec.ts` (T-17, Chromium): passes, including `tools/validate_export.py`
+  reporting `VALID: 6 rows, 4 assets, 0 errors, 1 warnings` on the sheet saved after the reset.
+- Full Playwright run (Chromium only, local temporary config pointing at `/opt/pw-browsers/chromium`
+  because the pinned headless shell is not installed in this container): 34 passed, 1 skipped,
+  2 failed. The two failures (`tagging-workspace.spec.ts` T-15 network check and R-17 video
+  Space/play) fail identically on the unmodified previous commit: this full Chromium build loads its
+  built-in PDF viewer (extension requests) and cannot play the H.264 sample MP4.
+
+### Deferred
+- Firefox project not run (browser not installed here). The two environment-specific e2e failures
+  above should be re-checked on a machine with the pinned Playwright Chromium.
+- A tagged person still on the list whose consent has since expired or who is now marked a minor is
+  not covered by this reset; Review still blocks it (E06/E07).
+
+### Questions Added
+- None.
+
 ## 2026-11-24 — Vite Windows Junction Dev Fix & Comprehensive README Update
 
 ### What Changed

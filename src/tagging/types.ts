@@ -10,6 +10,7 @@ export type TaggingFilterStatus =
   | 'no_person'
   | 'missing'
   | 'changed'
+  | 'withdrawn'
   | 'deleted';
 
 export type TaggingFilterType = 'all' | AssetType;
@@ -24,6 +25,7 @@ export type AssetPrimaryStatus =
   | 'not_fully_reviewed'
   | 'missing'
   | 'changed'
+  | 'withdrawn'
   | 'deleted';
 
 export type AssetPresenceStatus =
@@ -83,6 +85,8 @@ export interface WorkspaceStats {
   notReviewedCount: number;
   missingCount: number;
   changedCount: number;
+  /** Assets with a tagged person_id that is not on the loaded consented list */
+  withdrawnCount: number;
   deletedCount: number;
 }
 
