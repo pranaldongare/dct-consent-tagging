@@ -48,6 +48,7 @@ export const ProgressDocumentSchema = z.object({
   collection_ref: z.string().min(1),
   project_id: z.string().regex(LOWERCASE_UUID_RE, 'project_id must be a lowercase UUID'),
   list_generated_at: z.string(),
+  capture_timezone: z.string().optional(),
   assets: z.record(z.string(), ProgressAssetEntrySchema),
   saves: z.array(ProgressSaveEntrySchema).optional().default([]),
 });

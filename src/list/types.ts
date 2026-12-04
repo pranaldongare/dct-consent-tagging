@@ -55,7 +55,8 @@ export type ListErrorCode =
   | 'CSV_PARSE_ERROR'
   | 'BOM_NOT_ALLOWED'
   | 'SCHEMA_ERROR'
-  | 'RESUME_MISMATCH';
+  | 'RESUME_MISMATCH'
+  | 'STALE_LIST';
 
 export interface ListValidationError {
   code: ListErrorCode;
@@ -67,6 +68,12 @@ export interface ListValidationError {
 export interface LoadListOptions {
   referenceTime?: string | Date;
   expectedProjectId?: string;
+  /**
+   * The newest `list_generated_at` already used for this collection (progress file or the list
+   * loaded earlier in this session). A list generated before it is refused: an older list can
+   * still hold people who have since withdrawn.
+   */
+  minimumGeneratedAt?: string;
 }
 
 export type ListParseResult =

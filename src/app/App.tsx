@@ -4,7 +4,8 @@ import { StartScreen } from '../ui/StartScreen';
 import { TaggingWorkspace, useTaggingWorkspace } from '../tagging';
 import type { TaggingWorkspaceController } from '../tagging';
 import type { ConsentedListResult } from '../list';
-import { ReviewScreen, useReviewExport } from '../review';
+import { ReviewScreen, useReviewExport, type FileRecheckProblem } from '../review';
+import type { IngestedAsset } from '../folder';
 import { CorrectionsScreen, useCorrections } from '../corrections';
 
 interface CorrectionsRouteProps {
@@ -57,6 +58,8 @@ export const App: React.FC = () => {
     consentedList: pipeline.consentedList,
     collectionRef: pipeline.collectionRef,
     initialProgress: pipeline.detectedProgress,
+    progressEpoch: pipeline.progressEpoch,
+    captureTimezone: pipeline.captureTimezone,
   });
 
   const effectiveScreen = pipeline.isReadyForTagging ? currentScreen : 'start';
@@ -126,6 +129,29 @@ export const App: React.FC = () => {
           collectionRef={pipeline.collectionRef}
           directoryHandle={pipeline.directoryHandle}
           hashingCompleted={pipeline.hashingCompleted}
+          ingestedAssets={pipeline.assets}
+          onFilesChangedOnDisk={(problems) => {
+            workspaceController.dispatch({
+              type: 'MARK_FILES_CHANGED_ON_DISK',
+              changes: problems.map((p) =>
+                p.kind === 'missing'
+                  ? { assetId: p.assetId, kind: 'missing' as const }
+                  : {
+                      assetId: p.assetId,
+                      kind: 'changed' as const,
+                      sha256: p.sha256,
+                      sizeBytes: p.file.size,
+                      previousSha256: p.previousSha256,
+                    }
+              ),
+            });
+            for (const p of problems) {
+              if (p.kind === 'changed') pipeline.updateRedactedAssetFile(p.assetId, p.file, p.sha256);
+            }
+            pipeline.markFilesDeleted(
+              problems.filter((p) => p.kind === 'missing').map((p) => p.assetId)
+            );
+          }}
           onBackToWorkspace={() => setCurrentScreen('workspace')}
           onBackToStart={async () => {
             await workspaceController.flushProgress();
@@ -170,6 +196,8 @@ interface ReviewRouteProps {
   collectionRef: string;
   directoryHandle: FileSystemDirectoryHandle;
   hashingCompleted: boolean;
+  ingestedAssets: readonly IngestedAsset[];
+  onFilesChangedOnDisk: (problems: FileRecheckProblem[]) => void;
   onBackToWorkspace: () => void;
   onBackToStart: () => Promise<void>;
 }
@@ -180,6 +208,8 @@ const ReviewRoute: React.FC<ReviewRouteProps> = ({
   collectionRef,
   directoryHandle,
   hashingCompleted,
+  ingestedAssets,
+  onFilesChangedOnDisk,
   onBackToWorkspace,
   onBackToStart,
 }) => {
@@ -190,6 +220,8 @@ const ReviewRoute: React.FC<ReviewRouteProps> = ({
     directoryHandle,
     hashingCompleted,
     recordSave: controller.recordSave,
+    ingestedAssets,
+    onFilesChangedOnDisk,
   });
 
   return (

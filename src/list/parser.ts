@@ -195,6 +195,11 @@ export function loadConsentedList(
     };
   });
 
+  const staleError = checkListNotOlder(people[0]?.listGeneratedAt, options?.minimumGeneratedAt);
+  if (staleError) {
+    return { success: false, errors: [staleError] };
+  }
+
   const totalCount = people.length;
   const selectableCount = people.filter((p) => p.isSelectable).length;
 
@@ -212,5 +217,27 @@ export function loadConsentedList(
   return {
     success: true,
     data: result,
+  };
+}
+
+/**
+ * Refuses a list generated before the newest list already used for the collection. Equal times are
+ * the same list re-loaded and are accepted. Times that cannot be read are left to the schema checks.
+ */
+export function checkListNotOlder(
+  listGeneratedAt: string | undefined,
+  minimumGeneratedAt: string | undefined
+): ListValidationError | null {
+  if (!listGeneratedAt || !minimumGeneratedAt) {
+    return null;
+  }
+  const loaded = Date.parse(listGeneratedAt);
+  const minimum = Date.parse(minimumGeneratedAt);
+  if (Number.isNaN(loaded) || Number.isNaN(minimum) || loaded >= minimum) {
+    return null;
+  }
+  return {
+    code: 'STALE_LIST',
+    message: `This list was generated at ${listGeneratedAt}, before the list already used for this collection (${minimumGeneratedAt}). An older list can include people who have since withdrawn consent. Load the newest list for the project.`,
   };
 }

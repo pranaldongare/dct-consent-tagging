@@ -11,7 +11,14 @@ import {
 } from 'lucide-react';
 import { evaluateSelectability, type ConsentedListResult, type ConsentedPerson } from '../list';
 import { MAX_BYSTANDER_COUNT, MIN_BYSTANDER_COUNT } from './reducer';
-import { getPeoplePanelPrompt, isBystanderOnly } from './selectors';
+import {
+  getPeoplePanelPrompt,
+  INELIGIBLE_REASON_LABELS,
+  isBystanderOnly,
+  isSensorFull,
+  getSensorRuleIssue,
+  type IneligibleTag,
+} from './selectors';
 import type { AssetTagState } from './types';
 
 interface PeoplePanelProps {
@@ -27,10 +34,10 @@ interface PeoplePanelProps {
   onDecrementBystander: () => void;
   onToggleNoPerson: () => void;
   onRequestNewList?: () => void;
-  /** Tagged person_ids on this asset that are no longer on the loaded consented list */
-  withdrawnPersonIds?: string[];
+  /** Tags on this asset the loaded list no longer allows, with the reason for each (R-42) */
+  ineligibleTags?: IneligibleTag[];
   /** Remove those tags and count each removed person as a bystander (after confirmation) */
-  onResetWithdrawnPersons?: () => void;
+  onResetIneligibleTags?: () => void;
 }
 
 export const PeoplePanel: React.FC<PeoplePanelProps> = ({
@@ -46,13 +53,13 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   onDecrementBystander,
   onToggleNoPerson,
   onRequestNewList,
-  withdrawnPersonIds = [],
-  onResetWithdrawnPersons,
+  ineligibleTags = [],
+  onResetIneligibleTags,
 }) => {
-  const [confirmingWithdrawnReset, setConfirmingWithdrawnReset] = useState(false);
+  const [confirmingIneligibleReset, setConfirmingIneligibleReset] = useState(false);
   const activeAssetId = asset?.assetId ?? null;
   useEffect(() => {
-    setConfirmingWithdrawnReset(false);
+    setConfirmingIneligibleReset(false);
   }, [activeAssetId]);
 
   // Fast lookup map for resolving selected person chips from in-memory consentedList
@@ -109,6 +116,10 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   }
 
   const prompt = getPeoplePanelPrompt(asset.assetType);
+  // R-49: one wearer and no bystanders on a sensor recording
+  const isSensor = asset.assetType === 'sensor';
+  const sensorFull = isSensorFull(asset);
+  const sensorIssue = getSensorRuleIssue(asset);
   const bystanderOnlyError = isBystanderOnly(asset);
   const isLockedLifecycleState =
     asset.state === 'deleted' || asset.presenceStatus === 'missing';
@@ -125,7 +136,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (asset.noPerson || isLockedLifecycleState) return;
+      if (asset.noPerson || isLockedLifecycleState || sensorFull) return;
       const firstSelectable = evaluatedPeople.find(
         (entry) => entry.selectability.isSelectable && !asset.personIds.includes(entry.person.personId)
       );
@@ -212,31 +223,32 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             </span>
           </div>
 
-          {withdrawnPersonIds.length > 0 && (
+          {ineligibleTags.length > 0 && (
             <div
               role="alert"
-              data-testid="withdrawn-persons-alert"
+              data-testid="ineligible-persons-alert"
               className="p-2.5 rounded border border-red-300 bg-red-50 text-xs text-red-900 space-y-2"
             >
               <div className="flex items-start space-x-1.5">
                 <UserX className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-red-700" />
                 <span>
-                  {withdrawnPersonIds.length === 1
+                  {ineligibleTags.length === 1
                     ? '1 tagged participant is'
-                    : `${withdrawnPersonIds.length} tagged participants are`}{' '}
-                  not on the current consented list (consent withdrawn or removed). Reset removes
-                  the tag and counts each of them as a bystander, so this asset will be held.
+                    : `${ineligibleTags.length} tagged participants are`}{' '}
+                  no longer eligible for this asset: not on the current consented list, marked as a
+                  minor, or their consent had expired before it was captured. Reset removes the
+                  tag and counts each of them as a bystander, so this asset will be held.
                 </span>
               </div>
-              {onResetWithdrawnPersons &&
-                (confirmingWithdrawnReset ? (
+              {onResetIneligibleTags &&
+                (confirmingIneligibleReset ? (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      data-testid="withdrawn-reset-confirm-btn"
+                      data-testid="ineligible-reset-confirm-btn"
                       onClick={() => {
-                        setConfirmingWithdrawnReset(false);
-                        onResetWithdrawnPersons();
+                        setConfirmingIneligibleReset(false);
+                        onResetIneligibleTags();
                       }}
                       className="px-2 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800"
                     >
@@ -244,8 +256,8 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      data-testid="withdrawn-reset-cancel-btn"
-                      onClick={() => setConfirmingWithdrawnReset(false)}
+                      data-testid="ineligible-reset-cancel-btn"
+                      onClick={() => setConfirmingIneligibleReset(false)}
                       className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                     >
                       Cancel
@@ -254,8 +266,8 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                 ) : (
                   <button
                     type="button"
-                    data-testid="withdrawn-reset-btn"
-                    onClick={() => setConfirmingWithdrawnReset(true)}
+                    data-testid="ineligible-reset-btn"
+                    onClick={() => setConfirmingIneligibleReset(true)}
                     className="px-2 py-1 rounded border border-red-400 bg-white text-red-800 font-medium hover:bg-red-100"
                   >
                     Reset tags…
@@ -275,18 +287,20 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             <div data-testid="selected-people-chips" className="flex flex-wrap gap-1.5">
               {asset.personIds.map((personId) => {
                 const person = personLookup.get(personId);
-                if (!person) {
-                  // Not on the loaded list: flagged, and removable only through the reset above,
+                const ineligible = ineligibleTags.find((tag) => tag.personId === personId);
+                if (!person || ineligible) {
+                  // Not eligible any more: flagged, and removable only through the reset above,
                   // which records the person as a bystander instead of dropping them.
+                  const reason = INELIGIBLE_REASON_LABELS[ineligible?.reason ?? 'not_on_list'];
                   return (
                     <span
                       key={personId}
                       data-testid={`selected-person-chip-${personId}`}
-                      data-withdrawn="true"
+                      data-ineligible={ineligible?.reason ?? 'not_on_list'}
                       className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-50 text-red-900 border border-red-300"
                     >
                       <UserX className="w-3.5 h-3.5 text-red-700 flex-shrink-0" />
-                      <span>Not on current list</span>
+                      <span>{person ? `${person.displayName} — ${reason}` : reason}</span>
                     </span>
                   );
                 }
@@ -320,7 +334,28 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
           )}
         </div>
 
+        {/* R-49: a sensor recording tagged with more than its wearer */}
+        {sensorIssue && (
+          <div
+            data-testid="sensor-rule-warning"
+            role="alert"
+            className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-[11px] text-amber-950"
+          >
+            <p className="font-semibold">A sensor recording has one wearer and no bystanders</p>
+            <p className="mt-0.5">
+              {sensorIssue.extraPeople > 0
+                ? `This one has ${asset.personIds.length} people tagged. Keep the wearer and remove the others. `
+                : ''}
+              {sensorIssue.bystanders > 0
+                ? `It has ${sensorIssue.bystanders} bystander(s): if someone else's data is in it, delete or redact the file in Corrections; otherwise reduce the count.`
+                : ''}
+            </p>
+          </div>
+        )}
+
         {/* Bystanders Stepper (0-20) & Bystander-only Error Banner (R-18, R-20, R-34) */}
+        {/* R-49: not offered on a sensor recording, unless it already has bystanders to take away */}
+        {(!isSensor || asset.bystanderCount > 0) && (
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
           <div className="flex items-center justify-between">
             <div>
@@ -359,6 +394,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                 disabled={
                   isLockedLifecycleState ||
                   asset.noPerson ||
+                  isSensor ||
                   asset.bystanderCount >= MAX_BYSTANDER_COUNT
                 }
                 aria-label="Increase bystanders"
@@ -396,6 +432,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* No Person Toggle (R-19, T-06) */}
         <div className="space-y-1">
@@ -468,7 +505,8 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             ) : (
               evaluatedPeople.map(({ person, selectability }) => {
                 const alreadySelected = asset.personIds.includes(person.personId);
-                const isDisabledByNoPerson = asset.noPerson || isLockedLifecycleState;
+                const isDisabledByNoPerson =
+                  asset.noPerson || isLockedLifecycleState || sensorFull;
 
                 return (
                   <div
@@ -517,6 +555,11 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                           type="button"
                           data-testid={`select-person-btn-${person.personId}`}
                           disabled={isDisabledByNoPerson}
+                          title={
+                            sensorFull
+                              ? 'A sensor recording has one wearer: remove the current one first'
+                              : undefined
+                          }
                           onClick={(e) => {
                             onAddPerson(person.personId, true);
                             if (e.detail === 0) {

@@ -47,7 +47,10 @@ Three steps on one page, each unlocking the next:
    them before starting.
 2. **Load consented list** — file picker (the list usually sits outside the folder). Shows
    project name, people, how many are not selectable (minors, expired), and `list_valid_until`.
-   Applies L01–L04; a failing list is refused whole.
+   Applies L01–L04; a failing list is refused whole. A list whose `list_generated_at` is older
+   than the newest list already used for the collection (the progress file's, or the list loaded
+   earlier in the session) is refused too (`STALE_LIST`, R-43): an older list can still hold people
+   who have since withdrawn. The same list loaded again is accepted.
 3. **Collection name** — prefilled with the folder name, editable; becomes `collection_ref`.
 
 If the folder already holds a progress file (§4), the app offers **Resume** instead of a fresh
@@ -61,7 +64,7 @@ The main screen. Three panes:
 |---|---|---|
 | Left — asset list | A thumbnail (images, first video frame) or a type icon, the path, and a status chip: *untagged*, *tagged (n)*, *bystander*, *no person*, *error*. Filter by status and type. Progress "34 of 120 done". | Click to open; `↑` `↓` to move |
 | Centre — viewer | The viewer for the asset's type (§3.1), with path, type, capture time and its source, size, and duration for media | `←` `→` previous / next asset; `Space` play / pause for media; `+` `−` `0` zoom for images |
-| Right — people | Search box over the list (name, contact hint). Results with a **Select** button; not-selectable rows greyed with the reason (*minor*, *consent expired 3 Nov*). Selected people as chips with ✕. **Others in this asset** stepper (0–20). **No person in this asset** toggle. | `/` focus search; `Enter` select first match; `n` toggle no person; `b` add one bystander |
+| Right — people | Search box over the list (name, contact hint). Results with a **Select** button; not-selectable rows greyed with the reason (*minor*, *consent expired 3 Nov*). Selected people as chips with ✕. **Others in this asset** stepper (0–20). **No person in this asset** toggle. | `/` focus search; `Enter` select first match; `n` toggle no person; `b` add one bystander; `c` copy tags from previous asset (R-51); Ctrl+Z undo (R-50) |
 
 Rules the screen enforces (they mirror the validator so errors are prevented, not just reported):
 selecting a person twice is impossible; "No person" disables selection and the stepper, and
@@ -71,17 +74,18 @@ after `list_valid_until`, or for an asset captured after it, every row is unsele
 An asset is **done** when it has at least one selected person, or "No person" on. An asset
 with only bystanders shows *bystander only — delete this file* and is never done (R-20).
 
-**A tagged person who is not on the loaded list** (R-42). Loading a newer list for the same
-project can drop a person who is already tagged, usually because they withdrew consent. The
-app compares every tagged `person_id` with the loaded list. A missing one shows as a red
-*Not on current list* chip with no ✕, its asset reads *not on current list — reset tags* and is
-not done, and a banner above the panes counts the affected assets, with *Show affected* (the
-*Not on current list* filter) and *Reset all…*. The people panel offers *Reset tags…* for the
-open asset. Both ask for confirmation. A reset removes each such tag and adds one to the
-bystander count per removed person (capped at 20): the person still appears in the file but no
-longer has consent, which makes them a bystander, so the asset is held, or is *bystander only*
-if nobody else was tagged. Until the reset, Review blocks the save: no `consent_id` can be looked
-up for the missing person, so the row fails E09.
+**A tag the loaded list no longer allows** (R-42). Loading a newer list for the same project
+can drop a person who is already tagged (usually because they withdrew consent), mark them a
+minor, or give their consent an expiry before an asset's capture time. The app checks every tag
+against the loaded list. Such a tag shows as a red chip with its reason (*Not on current list*,
+*Minor — not eligible*, *Consent expired before capture*) and no ✕; its asset reads *tag not
+eligible — reset tags* and is not done; a banner above the panes counts the affected assets,
+with *Show affected* (the *Tag not eligible* filter) and *Reset all…*; the people panel offers
+*Reset tags…* for the open asset. Both ask for confirmation. A reset removes each such tag and
+adds one to the bystander count per removed person (capped at 20): the person still appears in
+the file but cannot be tagged, which makes them a bystander, so the asset is held, or is
+*bystander only* if nobody else was tagged. Until the reset, Review blocks the save (E09 for a
+person not on the list, E06 for a minor, E07 for an expired consent).
 
 What "appears in" means depends on the type, and the people panel says so in its heading:
 
@@ -90,7 +94,7 @@ What "appears in" means depends on the type, and the people panel says so in its
 | image | is visible | is visible and not on the list, or cannot be identified |
 | video | is visible **or** heard at any point | is visible or heard at any point and not on the list |
 | audio | is heard (voice) | is heard and not on the list, or cannot be identified |
-| sensor | wore or was measured by the device | — (sensors record one person; use "no person" for environmental sensors) |
+| sensor | wore or was measured by the device | — (sensors record one person, R-49: a second person cannot be selected and there is no bystander stepper; use "no person" for environmental sensors) |
 | document | is named, pictured or otherwise identifiable in it | is identifiable in it and not on the list |
 | other | is in it in any identifiable way | is in it and not on the list |
 
@@ -108,7 +112,12 @@ this screen.
 - Shows counts by type: assets, rows, people tagged, assets held for bystanders, not-done assets.
 - **Save sheet** is enabled only when there are no errors and every asset is done. It writes
   `asset_export_<collection_ref>_<YYYYMMDDTHHMMSSZ>.csv` into the folder and shows the path.
-  Each save gets a new `export_id`.
+  Each save gets a new `export_id`. Before writing, the files going into the sheet are checked
+  on disk again (R-46): any whose size or modified time changed is hashed again, and a changed
+  hash or a missing file blocks the save and flags the asset in the workspace.
+- While some assets are not done, **Save done assets only (N)** writes a batch sheet of the
+  done assets (R-52): same `collection_ref`, new `export_id`, every row of each asset in it, so a
+  later sheet replaces them. See open-questions.md Q-01.
 - A second button, **Download a copy**, offers the same file through the browser's download,
   for browsers or folders where writing fails.
 
@@ -160,7 +169,9 @@ type AssetEntry = {
 ```
 
 - `capturedAt`, in order of preference: images — EXIF `DateTimeOriginal`, which has no time
-  zone, so interpret it in `VITE_CAPTURE_TIMEZONE` (default `Asia/Kolkata`) and convert to UTC;
+  zone, so interpret it in the collection's capture time zone and convert to UTC (R-48: chosen
+  on the Start screen, default `VITE_CAPTURE_TIMEZONE`, else `Asia/Kolkata`, kept in the
+  progress file as `capture_timezone`; changing it re-reads the images' EXIF times);
   MP4/MOV — the `mvhd` creation time (already UTC); everything else, or when those are missing —
   the file's `lastModified`. The source is recorded so the review screen can warn "capture time
   from file date".
@@ -202,6 +213,7 @@ contact hints — so a copied folder does not leak who is in it.
   "format": "dct.progress", "format_version": 1,
   "collection_ref": "LAB-A-2026-11-04-01",
   "project_id": "6f1c…", "list_generated_at": "2026-11-01T04:30:00Z",
+  "capture_timezone": "Asia/Kolkata",
   "assets": {
     "IMG-0001.png": { "sha256": "2180…", "captured_at": "2026-11-04T06:02:11Z",
                       "captured_at_source": "exif", "asset_type": "image",
@@ -216,6 +228,24 @@ contact hints — so a copied folder does not leak who is in it.
 On resume, the app re-lists the folder: assets that vanished are flagged *missing* (not
 silently dropped); new files appear as *untagged*; an asset whose hash changed since its last
 save is flagged *changed — check tags*.
+
+**One writer (R-47).** The app remembers the progress file's text as it read or last wrote it.
+Before each write it reads the file again; if it differs, another window or program has written
+it, so auto-save stops for the session and the workspace shows a banner — neither copy is
+overwritten. Opening a folder also asks the app's other tabs over a `BroadcastChannel`
+(`dct-open-folders`) whether one has the same folder open (`isSameEntry`); if so, the Start
+screen holds tagging until the agent chooses *Continue in this tab*. Only the directory handle
+is sent, and the channel never leaves the browser.
+
+**Backup and recovery (R-44, R-45).** Before each write, the current progress file is copied to
+`.dct-progress.bak.json`, but only if it is a valid progress document, so a damaged file never
+replaces a good backup. If the folder's progress file cannot be read, the Start screen pauses
+tagging and offers *Restore from backup*, *Rebuild from N saved sheets* and *Start fresh*; the
+damaged file is first kept as `.dct-progress.damaged-<YYYYMMDDTHHMMSSZ>.json`. If there is no
+progress file but the folder holds `asset_export_*.csv` sheets, the app offers to rebuild from
+them without blocking. A rebuild applies the sheets oldest first by `exported_at` (a later sheet
+replaces an asset's rows), uses only the newest sheet's project, marks saved media as reviewed,
+and leaves `list_generated_at` empty for the next list to set.
 
 ## 5. Personal data in the browser
 

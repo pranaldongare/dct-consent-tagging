@@ -1,4 +1,5 @@
 import type { AssetType } from '../folder';
+import { evaluateSelectability } from '../list/selectability';
 import type {
   AssetStatusInfo,
   AssetTagState,
@@ -8,40 +9,96 @@ import type {
   WorkspaceStats,
 } from './types';
 
-/**
- * The person_ids on the currently loaded consented list. When it is undefined (no list loaded)
- * no tag is treated as withdrawn.
- */
-export type KnownPersonIds = ReadonlySet<string>;
+/** What the loaded consented list says about each person, keyed by person_id. */
+export interface PersonEligibilityEntry {
+  isMinor: boolean;
+  consentExpiresAt?: string;
+}
 
-export function buildKnownPersonIds(
-  list: { people: ReadonlyArray<{ personId: string }> } | null | undefined
-): KnownPersonIds | undefined {
+/**
+ * The loaded consented list's people. When it is undefined (no list loaded) no tag is treated as
+ * ineligible.
+ */
+export type PersonEligibility = ReadonlyMap<string, PersonEligibilityEntry>;
+
+/** Why a tag already on an asset can no longer go into the sheet. */
+export type IneligibleReason = 'not_on_list' | 'minor' | 'consent_expired';
+
+export interface IneligibleTag {
+  personId: string;
+  reason: IneligibleReason;
+}
+
+export const INELIGIBLE_REASON_LABELS: Record<IneligibleReason, string> = {
+  not_on_list: 'Not on current list',
+  minor: 'Minor — not eligible',
+  consent_expired: 'Consent expired before capture',
+};
+
+export function buildPersonEligibility(
+  list:
+    | {
+        people: ReadonlyArray<{ personId: string; isMinor: boolean; consentExpiresAt?: string }>;
+      }
+    | null
+    | undefined
+): PersonEligibility | undefined {
   if (!list) {
     return undefined;
   }
-  return new Set(list.people.map((person) => person.personId));
+  return new Map(
+    list.people.map((person) => [
+      person.personId,
+      { isMinor: person.isMinor, consentExpiresAt: person.consentExpiresAt },
+    ])
+  );
 }
 
 /**
- * Tagged person_ids that are no longer on the loaded consented list, e.g. because the person
- * withdrew consent and a fresh list was imported. Such a tag would fail E04 on save.
+ * Tags that the loaded list no longer allows for this asset (R-42): the person is not on the list
+ * (for example they withdrew and a fresh list was loaded), is marked a minor, or their consent had
+ * expired at the asset's capture time. Each would fail the validator (E04/E09, E06, E07) on save.
+ * `list_valid_until` is not a reason here: it concerns the asset, not the person, and needs a
+ * newer list rather than a reset.
  */
-export function getWithdrawnPersonIds(
+export function getIneligibleTags(
   asset: AssetTagState,
-  knownPersonIds?: KnownPersonIds
-): string[] {
-  if (!knownPersonIds || asset.state === 'deleted') {
+  personEligibility?: PersonEligibility
+): IneligibleTag[] {
+  if (!personEligibility || asset.state === 'deleted') {
     return [];
   }
-  return asset.personIds.filter((personId) => !knownPersonIds.has(personId));
+  const tags: IneligibleTag[] = [];
+  for (const personId of asset.personIds) {
+    const entry = personEligibility.get(personId);
+    if (!entry) {
+      tags.push({ personId, reason: 'not_on_list' });
+      continue;
+    }
+    const result = evaluateSelectability(entry.isMinor, entry.consentExpiresAt, {
+      referenceTime: asset.capturedAt,
+    });
+    if (result.allReasons.includes('minor')) {
+      tags.push({ personId, reason: 'minor' });
+    } else if (result.allReasons.includes('expired')) {
+      tags.push({ personId, reason: 'consent_expired' });
+    }
+  }
+  return tags;
 }
 
-export function hasWithdrawnPersons(
+export function getIneligiblePersonIds(
   asset: AssetTagState,
-  knownPersonIds?: KnownPersonIds
+  personEligibility?: PersonEligibility
+): string[] {
+  return getIneligibleTags(asset, personEligibility).map((tag) => tag.personId);
+}
+
+export function hasIneligibleTags(
+  asset: AssetTagState,
+  personEligibility?: PersonEligibility
 ): boolean {
-  return getWithdrawnPersonIds(asset, knownPersonIds).length > 0;
+  return getIneligibleTags(asset, personEligibility).length > 0;
 }
 
 export function isMediaReviewType(assetType: AssetType): boolean {
@@ -59,14 +116,31 @@ export function isBystanderOnly(asset: AssetTagState): boolean {
   return asset.personIds.length === 0 && asset.bystanderCount > 0 && !asset.noPerson;
 }
 
-export function isAssetDone(asset: AssetTagState, knownPersonIds?: KnownPersonIds): boolean {
+/** R-49: a sensor recording belongs to one wearer and has no bystanders. */
+export const SENSOR_MAX_PEOPLE = 1;
+
+export function isSensorFull(asset: AssetTagState): boolean {
+  return asset.assetType === 'sensor' && asset.personIds.length >= SENSOR_MAX_PEOPLE;
+}
+
+/** R-49: tags a sensor recording should not have (made before the rule, or by a reset). */
+export function getSensorRuleIssue(
+  asset: AssetTagState
+): { extraPeople: number; bystanders: number } | null {
+  if (asset.assetType !== 'sensor' || asset.state === 'deleted') return null;
+  const extraPeople = Math.max(0, asset.personIds.length - SENSOR_MAX_PEOPLE);
+  if (extraPeople === 0 && asset.bystanderCount === 0) return null;
+  return { extraPeople, bystanders: asset.bystanderCount };
+}
+
+export function isAssetDone(asset: AssetTagState, personEligibility?: PersonEligibility): boolean {
   if (asset.state === 'deleted') {
     return true;
   }
   if (asset.presenceStatus === 'missing' || asset.presenceStatus === 'changed') {
     return false;
   }
-  if (hasWithdrawnPersons(asset, knownPersonIds)) {
+  if (hasIneligibleTags(asset, personEligibility)) {
     return false;
   }
   if (isBystanderOnly(asset)) {
@@ -81,10 +155,10 @@ export function isAssetDone(asset: AssetTagState, knownPersonIds?: KnownPersonId
 
 export function getAssetStatusInfo(
   asset: AssetTagState,
-  knownPersonIds?: KnownPersonIds
+  personEligibility?: PersonEligibility
 ): AssetStatusInfo {
   const hasBystanders = asset.bystanderCount > 0;
-  const done = isAssetDone(asset, knownPersonIds);
+  const done = isAssetDone(asset, personEligibility);
 
   if (asset.state === 'deleted') {
     return {
@@ -116,10 +190,10 @@ export function getAssetStatusInfo(
     };
   }
 
-  if (hasWithdrawnPersons(asset, knownPersonIds)) {
+  if (hasIneligibleTags(asset, personEligibility)) {
     return {
-      primaryStatus: 'withdrawn',
-      label: 'not on current list — reset tags',
+      primaryStatus: 'ineligible',
+      label: 'tag not eligible — reset tags',
       variant: 'error',
       isDone: false,
       hasBystanders,
@@ -178,13 +252,13 @@ export function getAssetStatusInfo(
 export function matchesStatusFilter(
   asset: AssetTagState,
   statusFilter: TaggingFilterStatus,
-  knownPersonIds?: KnownPersonIds
+  personEligibility?: PersonEligibility
 ): boolean {
   switch (statusFilter) {
     case 'all':
       return true;
     case 'not_done':
-      return !isAssetDone(asset, knownPersonIds);
+      return !isAssetDone(asset, personEligibility);
     case 'untagged':
       return (
         asset.state === 'active' &&
@@ -205,8 +279,8 @@ export function matchesStatusFilter(
       return asset.state === 'active' && asset.presenceStatus === 'missing';
     case 'changed':
       return asset.state === 'active' && asset.presenceStatus === 'changed';
-    case 'withdrawn':
-      return asset.state === 'active' && hasWithdrawnPersons(asset, knownPersonIds);
+    case 'ineligible':
+      return asset.state === 'active' && hasIneligibleTags(asset, personEligibility);
     case 'deleted':
       return asset.state === 'deleted';
   }
@@ -217,7 +291,7 @@ export function filterWorkspaceAssets(
   statusFilter: TaggingFilterStatus,
   typeFilter: TaggingFilterType,
   searchQuery: string,
-  knownPersonIds?: KnownPersonIds
+  personEligibility?: PersonEligibility
 ): AssetTagState[] {
   const q = searchQuery.trim().toLowerCase();
 
@@ -225,7 +299,7 @@ export function filterWorkspaceAssets(
     if (typeFilter !== 'all' && asset.assetType !== typeFilter) {
       return false;
     }
-    if (!matchesStatusFilter(asset, statusFilter, knownPersonIds)) {
+    if (!matchesStatusFilter(asset, statusFilter, personEligibility)) {
       return false;
     }
     if (q && !asset.assetId.toLowerCase().includes(q)) {
@@ -237,7 +311,7 @@ export function filterWorkspaceAssets(
 
 export function computeWorkspaceStats(
   assets: AssetTagState[],
-  knownPersonIds?: KnownPersonIds
+  personEligibility?: PersonEligibility
 ): WorkspaceStats {
   let doneCount = 0;
   let untaggedCount = 0;
@@ -248,7 +322,7 @@ export function computeWorkspaceStats(
   let notReviewedCount = 0;
   let missingCount = 0;
   let changedCount = 0;
-  let withdrawnCount = 0;
+  let ineligibleCount = 0;
   let deletedCount = 0;
 
   for (const asset of assets) {
@@ -263,10 +337,10 @@ export function computeWorkspaceStats(
     if (asset.presenceStatus === 'changed') {
       changedCount++;
     }
-    if (hasWithdrawnPersons(asset, knownPersonIds)) {
-      withdrawnCount++;
+    if (hasIneligibleTags(asset, personEligibility)) {
+      ineligibleCount++;
     }
-    if (isAssetDone(asset, knownPersonIds)) {
+    if (isAssetDone(asset, personEligibility)) {
       doneCount++;
     }
     if (isMediaReviewType(asset.assetType) && !isMediaReviewSatisfied(asset)) {
@@ -298,7 +372,7 @@ export function computeWorkspaceStats(
     notReviewedCount,
     missingCount,
     changedCount,
-    withdrawnCount,
+    ineligibleCount,
     deletedCount,
   };
 }

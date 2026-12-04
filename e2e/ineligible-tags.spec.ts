@@ -151,18 +151,18 @@ test.describe('T-17: participant no longer on a fresh consented list (R-42)', ()
     await tag(page, 'IMG-0003.png', [PERSON_002]);
     await page.getByTestId('workspace-asset-item-IMG-0004.png').click();
     await page.getByTestId('no-person-toggle').click();
-    await expect(page.getByTestId('withdrawn-batch-banner')).toHaveCount(0);
+    await expect(page.getByTestId('ineligible-batch-banner')).toHaveCount(0);
 
     // 2-3. A fresh list is imported; Person 001 has withdrawn and is not on it.
     await page.getByTestId('back-to-start-btn').click();
     await loadList(page, freshListCsv, 'consented_list.fresh.csv');
 
     // 4. Flagged rather than shown as a generic "Participant".
-    await expect(page.getByTestId('withdrawn-batch-summary')).toContainText(
-      '2 assets have 2 tagged participants who are not on the current consented list'
+    await expect(page.getByTestId('ineligible-batch-summary')).toContainText(
+      '2 assets have 2 tagged participants who are no longer eligible: not on the current consented list'
     );
     await expect(page.getByTestId('workspace-asset-status-IMG-0001.png')).toHaveText(
-      'not on current list — reset tags'
+      'tag not eligible — reset tags'
     );
     await page.getByTestId('workspace-asset-item-IMG-0001.png').click();
     await expect(page.getByTestId(`selected-person-chip-${PERSON_001}`)).toHaveText(
@@ -171,9 +171,9 @@ test.describe('T-17: participant no longer on a fresh consented list (R-42)', ()
     await expect(page.getByTestId(`remove-person-btn-${PERSON_001}`)).toHaveCount(0);
 
     // "Show affected" filters the list to the two flagged assets.
-    await page.getByTestId('withdrawn-show-btn').click();
+    await page.getByTestId('ineligible-show-btn').click();
     await expect(page.locator('[data-testid^="workspace-asset-item-"]')).toHaveCount(2);
-    await expect(page.getByTestId('asset-status-filter')).toHaveValue('withdrawn');
+    await expect(page.getByTestId('asset-status-filter')).toHaveValue('ineligible');
     await page.getByTestId('asset-status-filter').selectOption('all');
 
     // Save is blocked until the tags are reset: no consent_id can be looked up for 001 (E09).
@@ -183,12 +183,12 @@ test.describe('T-17: participant no longer on a fresh consented list (R-42)', ()
     await page.getByTestId('review-back-to-workspace-btn').click();
 
     // Nothing changes until the agent confirms.
-    await page.getByTestId('withdrawn-batch-reset-btn').click();
-    await page.getByTestId('withdrawn-batch-cancel-btn').click();
-    await expect(page.getByTestId('withdrawn-batch-banner')).toBeVisible();
-    await page.getByTestId('withdrawn-batch-reset-btn').click();
-    await page.getByTestId('withdrawn-batch-confirm-btn').click();
-    await expect(page.getByTestId('withdrawn-batch-banner')).toHaveCount(0);
+    await page.getByTestId('ineligible-batch-reset-btn').click();
+    await page.getByTestId('ineligible-batch-cancel-btn').click();
+    await expect(page.getByTestId('ineligible-batch-banner')).toBeVisible();
+    await page.getByTestId('ineligible-batch-reset-btn').click();
+    await page.getByTestId('ineligible-batch-confirm-btn').click();
+    await expect(page.getByTestId('ineligible-batch-banner')).toHaveCount(0);
 
     await page.getByTestId('workspace-asset-item-IMG-0001.png').click();
     await expect(page.getByTestId(`selected-person-chip-${PERSON_001}`)).toHaveCount(0);
@@ -217,7 +217,7 @@ test.describe('T-17: participant no longer on a fresh consented list (R-42)', ()
     const sheet = written[exportName!] ?? '';
     expect(sheet).not.toContain(PERSON_001);
 
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dct-withdrawn-'));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dct-ineligible-'));
     try {
       const listPath = path.join(tempDir, 'consented_list.fresh.csv');
       const exportPath = path.join(tempDir, exportName!);

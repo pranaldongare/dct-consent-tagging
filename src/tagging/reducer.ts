@@ -9,6 +9,7 @@ import type {
   TaggingFilterStatus,
   TaggingFilterType,
   TaggingWorkspaceState,
+  UndoAssetSnapshot,
 } from './types';
 
 export const MIN_BYSTANDER_COUNT = 0;
@@ -27,10 +28,21 @@ export const INITIAL_TAGGING_WORKSPACE_STATE: TaggingWorkspaceState = {
  * Tags to reset on one asset because their person_id is no longer on the loaded consented list
  * (for example, the person withdrew consent and a fresh list was imported).
  */
-export interface WithdrawnPersonReset {
+export interface IneligibleTagReset {
   assetId: string;
   personIds: string[];
 }
+
+/** R-46: a file found changed or gone when re-checked before a save. */
+export type FileOnDiskChange =
+  | { assetId: string; kind: 'missing' }
+  | {
+      assetId: string;
+      kind: 'changed';
+      sha256: string;
+      sizeBytes: number;
+      previousSha256: string | null;
+    };
 
 export type TaggingAction =
   | {
@@ -43,7 +55,8 @@ export type TaggingAction =
   | { type: 'SELECT_ASSET'; assetId: string }
   | { type: 'ADD_PERSON_TAG'; assetId: string; personId: string; isSelectable?: boolean }
   | { type: 'REMOVE_PERSON_TAG'; assetId: string; personId: string }
-  | { type: 'RESET_WITHDRAWN_PERSONS'; resets: WithdrawnPersonReset[] }
+  | { type: 'RESET_INELIGIBLE_TAGS'; resets: IneligibleTagReset[] }
+  | { type: 'MARK_FILES_CHANGED_ON_DISK'; changes: FileOnDiskChange[] }
   | { type: 'SET_BYSTANDER_COUNT'; assetId: string; count: number }
   | { type: 'INCREMENT_BYSTANDER'; assetId: string }
   | { type: 'DECREMENT_BYSTANDER'; assetId: string }
@@ -59,7 +72,17 @@ export type TaggingAction =
   | { type: 'SET_TYPE_FILTER'; filter: TaggingFilterType }
   | { type: 'SET_ASSET_SEARCH_QUERY'; query: string }
   | { type: 'SET_PERSON_SEARCH_QUERY'; query: string }
-  | { type: 'CLEAR_FILTERS' };
+  | { type: 'CLEAR_FILTERS' }
+  | { type: 'UNDO' }
+  | { type: 'APPLY_TAG_COPY'; plans: TagCopyPlanInput[] };
+
+/** R-51: one asset's share of a tag copy (see bulkTagging.ts) */
+export interface TagCopyPlanInput {
+  assetId: string;
+  addPersonIds: string[];
+  bystanderCount: number;
+  noPerson: boolean;
+}
 
 function createInitialAssetTagState(
   asset: IngestedAsset,
@@ -172,7 +195,104 @@ function buildReconciledAssets(
   });
 }
 
+/** R-50: how many changes can be undone */
+export const UNDO_LIMIT = 50;
+
+/** Changes to tags that Undo can take back. */
+const UNDOABLE_ACTIONS: ReadonlySet<TaggingAction['type']> = new Set<TaggingAction['type']>([
+  'ADD_PERSON_TAG',
+  'REMOVE_PERSON_TAG',
+  'RESET_INELIGIBLE_TAGS',
+  'SET_BYSTANDER_COUNT',
+  'INCREMENT_BYSTANDER',
+  'DECREMENT_BYSTANDER',
+  'TOGGLE_NO_PERSON',
+  'CONFIRM_EXTERNAL_REVIEW',
+  'APPLY_TAG_COPY',
+]);
+
+/** Events after which earlier changes must not be taken back: files changed, saved, removed. */
+function clearsUndo(action: TaggingAction): boolean {
+  switch (action.type) {
+    case 'SYNC_ASSETS':
+      return Boolean(action.resetTags || action.progress);
+    case 'APPLY_ASSET_REDACTION':
+    case 'MARK_ASSETS_DELETED':
+    case 'MARK_ASSETS_HELD_FROM_SAVE':
+    case 'MARK_FILES_CHANGED_ON_DISK':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function snapshotOf(asset: AssetTagState): UndoAssetSnapshot {
+  return {
+    assetId: asset.assetId,
+    personIds: [...asset.personIds],
+    bystanderCount: asset.bystanderCount,
+    noPerson: asset.noPerson,
+    externalReviewConfirmed: asset.externalReviewConfirmed,
+  };
+}
+
+function undoLast(state: TaggingWorkspaceState): TaggingWorkspaceState {
+  const stack = state.undoStack ?? [];
+  const entry = stack[stack.length - 1];
+  if (!entry) return state;
+  const byId = new Map(entry.before.map((snapshot) => [snapshot.assetId, snapshot]));
+  const assets = state.assets.map((asset) => {
+    const snapshot = byId.get(asset.assetId);
+    // An asset since deleted, missing or held is left alone (R-05, R-34)
+    if (
+      !snapshot ||
+      asset.state === 'deleted' ||
+      asset.presenceStatus === 'missing' ||
+      asset.isHeldFromSave
+    ) {
+      return asset;
+    }
+    return {
+      ...asset,
+      personIds: [...snapshot.personIds],
+      bystanderCount: snapshot.bystanderCount,
+      noPerson: snapshot.noPerson,
+      externalReviewConfirmed: snapshot.externalReviewConfirmed,
+    };
+  });
+  const firstId = entry.before[0]?.assetId;
+  return {
+    ...state,
+    assets,
+    activeAssetId:
+      entry.before.length === 1 && firstId ? firstId : state.activeAssetId,
+    undoStack: stack.slice(0, -1),
+  };
+}
+
+/** The tagging reducer, with Undo (R-50) around the changes it makes. */
 export function taggingReducer(
+  state: TaggingWorkspaceState,
+  action: TaggingAction
+): TaggingWorkspaceState {
+  if (action.type === 'UNDO') return undoLast(state);
+  const next = applyTaggingAction(state, action);
+  if (clearsUndo(action)) {
+    return next.undoStack?.length ? { ...next, undoStack: [] } : next;
+  }
+  if (next === state || !UNDOABLE_ACTIONS.has(action.type)) return next;
+  const before = new Map(state.assets.map((asset) => [asset.assetId, asset]));
+  const changed: UndoAssetSnapshot[] = [];
+  for (const asset of next.assets) {
+    const previous = before.get(asset.assetId);
+    if (previous && previous !== asset) changed.push(snapshotOf(previous));
+  }
+  if (changed.length === 0) return next;
+  const stack = [...(state.undoStack ?? []), { action: action.type, before: changed }];
+  return { ...next, undoStack: stack.slice(-UNDO_LIMIT) };
+}
+
+function applyTaggingAction(
   state: TaggingWorkspaceState,
   action: TaggingAction
 ): TaggingWorkspaceState {
@@ -322,6 +442,10 @@ export function taggingReducer(
         if (asset.personIds.includes(action.personId)) {
           return asset;
         }
+        // R-49: a sensor recording has one wearer
+        if (asset.assetType === 'sensor' && asset.personIds.length >= 1) {
+          return asset;
+        }
         return {
           ...asset,
           personIds: [...asset.personIds, action.personId],
@@ -346,9 +470,32 @@ export function taggingReducer(
       return nextAssets === state.assets ? state : { ...state, assets: nextAssets };
     }
 
-    case 'RESET_WITHDRAWN_PERSONS': {
-      // The withdrawn person still appears in the file but is no longer on the list, so they are
-      // now a bystander by definition. Their tag is removed and one bystander is counted for each
+    case 'MARK_FILES_CHANGED_ON_DISK': {
+      // R-46: found by the check before saving a sheet
+      const byId = new Map(action.changes.map((change) => [change.assetId, change]));
+      let changed = false;
+      const nextAssets = state.assets.map((asset) => {
+        const change = byId.get(asset.assetId);
+        if (!change || asset.state === 'deleted') return asset;
+        changed = true;
+        if (change.kind === 'missing') {
+          return { ...asset, presenceStatus: 'missing' as const };
+        }
+        return {
+          ...asset,
+          sha256: change.sha256,
+          sizeBytes: change.sizeBytes,
+          presenceStatus: 'changed' as const,
+          // The hash the tags were made against, so that SYNC_ASSETS keeps the flag
+          progressSha256: asset.progressSha256 ?? change.previousSha256,
+        };
+      });
+      return changed ? { ...state, assets: nextAssets } : state;
+    }
+
+    case 'RESET_INELIGIBLE_TAGS': {
+      // The person still appears in the file but can no longer be tagged (withdrawn, minor or
+      // consent expired at capture), so they are now a bystander by definition. Their tag is removed and one bystander is counted for each
       // removed person, so nobody who appears without consent is dropped (AGENTS.md rule 5).
       const resetsById = new Map<string, Set<string>>();
       for (const reset of action.resets) {
@@ -392,6 +539,10 @@ export function taggingReducer(
         }
         // R-34: A held asset's bystander count cannot be cleared via workspace controls
         const targetCount = asset.isHeldFromSave ? Math.max(1, clamped) : clamped;
+        // R-49: bystanders cannot be added to a sensor recording, only taken away
+        if (asset.assetType === 'sensor' && targetCount > asset.bystanderCount) {
+          return asset;
+        }
         if (asset.bystanderCount === targetCount) {
           return asset;
         }
@@ -406,6 +557,10 @@ export function taggingReducer(
     case 'INCREMENT_BYSTANDER': {
       const nextAssets = updateAssetById(state.assets, action.assetId, (asset) => {
         if (asset.noPerson || asset.state === 'deleted' || asset.presenceStatus === 'missing') {
+          return asset;
+        }
+        // R-49: bystanders cannot be added to a sensor recording
+        if (asset.assetType === 'sensor') {
           return asset;
         }
         const nextCount = clampBystanderCount(asset.bystanderCount + 1);
@@ -595,5 +750,47 @@ export function taggingReducer(
         typeFilter: 'all',
         assetSearchQuery: '',
       };
+
+    case 'UNDO':
+      // Handled by taggingReducer
+      return state;
+
+    case 'APPLY_TAG_COPY': {
+      // R-51: only adds; the same guards as the single-asset actions
+      const byId = new Map(action.plans.map((plan) => [plan.assetId, plan]));
+      let changed = false;
+      const nextAssets = state.assets.map((asset) => {
+        const plan = byId.get(asset.assetId);
+        if (!plan || asset.state === 'deleted' || asset.presenceStatus === 'missing') {
+          return asset;
+        }
+        if (plan.noPerson) {
+          if (asset.noPerson || asset.personIds.length > 0 || asset.bystanderCount > 0) {
+            return asset;
+          }
+          changed = true;
+          return { ...asset, noPerson: true };
+        }
+        const isSensor = asset.assetType === 'sensor';
+        const personIds = [...asset.personIds];
+        for (const personId of plan.addPersonIds) {
+          if (personIds.includes(personId)) continue;
+          if (isSensor && personIds.length >= 1) break;
+          personIds.push(personId);
+        }
+        const bystanderCount = isSensor
+          ? asset.bystanderCount
+          : clampBystanderCount(Math.max(asset.bystanderCount, plan.bystanderCount));
+        if (
+          personIds.length === asset.personIds.length &&
+          bystanderCount === asset.bystanderCount
+        ) {
+          return asset;
+        }
+        changed = true;
+        return { ...asset, personIds, bystanderCount, noPerson: false };
+      });
+      return changed ? { ...state, assets: nextAssets } : state;
+    }
   }
 }

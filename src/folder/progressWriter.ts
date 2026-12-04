@@ -1,4 +1,6 @@
 import type { AssetType, CaptureTimeSource } from './types';
+import { backupCurrentProgress } from './progressRecovery';
+import { readFileTextSafe } from './fsHelpers';
 
 export const PROGRESS_FILE_NAME = '.dct-progress.json';
 export const PROGRESS_TEMP_FILE_NAME = '.dct-progress.json.tmp';
@@ -31,6 +33,8 @@ export interface ProgressDocument {
   collection_ref: string;
   project_id: string;
   list_generated_at: string;
+  /** R-48: IANA time zone EXIF capture times were read in; absent in older files */
+  capture_timezone?: string;
   assets: Record<string, ProgressAssetEntry>;
   saves: ProgressSaveEntry[];
 }
@@ -55,6 +59,7 @@ export interface BuildProgressInput {
   listGeneratedAt: string;
   assets: ProgressAssetInput[];
   saves?: ProgressSaveEntry[];
+  captureTimezone?: string;
 }
 
 interface FileSystemFileHandleWithMove extends FileSystemFileHandle {
@@ -101,6 +106,7 @@ export function buildProgressDocument(input: BuildProgressInput): ProgressDocume
     collection_ref: input.collectionRef,
     project_id: input.projectId,
     list_generated_at: input.listGeneratedAt,
+    ...(input.captureTimezone ? { capture_timezone: input.captureTimezone } : {}),
     assets: assetsRecord,
     saves: input.saves ? [...input.saves] : [],
   };
@@ -109,6 +115,25 @@ export function buildProgressDocument(input: BuildProgressInput): ProgressDocume
 export interface WriteProgressResult {
   written: boolean;
   error?: string;
+  /** R-47: the progress file was changed by another window or program; nothing was written */
+  conflict?: boolean;
+}
+
+export const PROGRESS_CONFLICT_MESSAGE =
+  'The progress file was changed by another window or program. Auto-save has stopped so that ' +
+  'neither copy is overwritten. Close the other window, then open the folder again.';
+
+/** The progress file's text as it is now on disk, or null when there is none. */
+export async function readProgressFileText(
+  directoryHandle: FileSystemDirectoryHandle
+): Promise<string | null> {
+  if (typeof directoryHandle.getFileHandle !== 'function') return null;
+  try {
+    const handle = await directoryHandle.getFileHandle(PROGRESS_FILE_NAME, { create: false });
+    return await readFileTextSafe(await handle.getFile());
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -128,6 +153,9 @@ export async function writeProgressFile(
   let tmpCreated = false;
 
   try {
+    // 0. Keep the last good progress file as .dct-progress.bak.json (R-44)
+    await backupCurrentProgress(directoryHandle);
+
     // 1. Write to temporary file first
     const tmpHandle = (await directoryHandle.getFileHandle(PROGRESS_TEMP_FILE_NAME, {
       create: true,
@@ -182,6 +210,11 @@ export interface DebouncedProgressSaver {
   schedule: (directoryHandle: FileSystemDirectoryHandle, document: ProgressDocument) => void;
   flush: () => Promise<WriteProgressResult | null>;
   cancel: () => void;
+  /**
+   * R-47: records the progress file as it is now, so that each later write first checks nobody
+   * else has changed it. Clears a stop from an earlier conflict.
+   */
+  captureBaseline: (directoryHandle: FileSystemDirectoryHandle) => Promise<void>;
 }
 
 export function createDebouncedProgressSaver(
@@ -191,10 +224,16 @@ export function createDebouncedProgressSaver(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: { handle: FileSystemDirectoryHandle; doc: ProgressDocument } | null = null;
   let activeWrite: Promise<WriteProgressResult | null> | null = null;
+  // undefined: not known, so not checked; null: no progress file
+  let baseline: string | null | undefined;
+  let baselineReady: Promise<void> = Promise.resolve();
+  let stopped = false;
 
   const executeWrite = (): Promise<WriteProgressResult | null> => {
     const prevWrite = activeWrite;
     const run = async (): Promise<WriteProgressResult | null> => {
+      // Taken now: a baseline captured later waits for this write, so must not be awaited here
+      const ready = baselineReady;
       if (prevWrite) {
         await prevWrite;
       }
@@ -203,7 +242,25 @@ export function createDebouncedProgressSaver(
       }
       const { handle, doc } = pending;
       pending = null;
+      await ready;
+      if (!stopped && baseline !== undefined) {
+        const current = await readProgressFileText(handle);
+        if (current !== baseline) stopped = true;
+      }
+      if (stopped) {
+        const conflict: WriteProgressResult = {
+          written: false,
+          conflict: true,
+          error: PROGRESS_CONFLICT_MESSAGE,
+        };
+        onResult?.(conflict);
+        return conflict;
+      }
       const result = await writeProgressFile(handle, doc);
+      if (result.written && baseline !== undefined) {
+        // What was written, read back, so a later check compares like with like
+        baseline = await readProgressFileText(handle);
+      }
       onResult?.(result);
       return result;
     };
@@ -244,6 +301,15 @@ export function createDebouncedProgressSaver(
         timer = null;
       }
       pending = null;
+    },
+    captureBaseline(directoryHandle: FileSystemDirectoryHandle) {
+      const previousWrite = activeWrite;
+      baselineReady = (async () => {
+        if (previousWrite) await previousWrite;
+        baseline = await readProgressFileText(directoryHandle);
+        stopped = false;
+      })();
+      return baselineReady;
     },
   };
 }

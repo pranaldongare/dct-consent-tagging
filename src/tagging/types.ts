@@ -10,7 +10,7 @@ export type TaggingFilterStatus =
   | 'no_person'
   | 'missing'
   | 'changed'
-  | 'withdrawn'
+  | 'ineligible'
   | 'deleted';
 
 export type TaggingFilterType = 'all' | AssetType;
@@ -25,7 +25,7 @@ export type AssetPrimaryStatus =
   | 'not_fully_reviewed'
   | 'missing'
   | 'changed'
-  | 'withdrawn'
+  | 'ineligible'
   | 'deleted';
 
 export type AssetPresenceStatus =
@@ -64,6 +64,22 @@ export interface TaggingWorkspaceState {
   typeFilter: TaggingFilterType;
   assetSearchQuery: string;
   personSearchQuery: string;
+  /** R-50: tagging changes that can be undone, newest last */
+  undoStack?: UndoEntry[];
+}
+
+/** R-50: the tag fields of the assets one change touched, as they were before it. */
+export interface UndoEntry {
+  action: string;
+  before: UndoAssetSnapshot[];
+}
+
+export interface UndoAssetSnapshot {
+  assetId: string;
+  personIds: string[];
+  bystanderCount: number;
+  noPerson: boolean;
+  externalReviewConfirmed: boolean;
 }
 
 export interface AssetStatusInfo {
@@ -85,8 +101,8 @@ export interface WorkspaceStats {
   notReviewedCount: number;
   missingCount: number;
   changedCount: number;
-  /** Assets with a tagged person_id that is not on the loaded consented list */
-  withdrawnCount: number;
+  /** Assets with a tag the loaded consented list no longer allows (R-42) */
+  ineligibleCount: number;
   deletedCount: number;
 }
 

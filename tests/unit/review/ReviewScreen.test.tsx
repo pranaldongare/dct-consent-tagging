@@ -132,6 +132,8 @@ function candidateWithError(code: string, message: string, assetId: string): Rev
       countsByType: { image: 1, video: 0, audio: 0, sensor: 0, document: 0, other: 0 },
     },
     canSave: false,
+    canSaveDone: false,
+    doneAssetCount: 0,
     canDownload: false,
     filenameWarnings: [],
     saveSheet: async () => saved,

@@ -806,7 +806,11 @@ test.describe('Increment 5: Keyboard, Accessibility, Scale (1000 assets & 4 GB v
     expect(assetWrites).toEqual([]);
 
     const writtenKeys = await page.evaluate(() => Object.keys(window.__dctWrittenFiles ?? {}).sort());
-    expect(writtenKeys).toHaveLength(2);
+    // Progress file, the sheet, and (R-44) the backup of the previous good progress file
+    expect(
+      writtenKeys.filter((k) => k !== '.dct-progress.bak.json' && !k.endsWith('.tmp'))
+    ).toHaveLength(2);
+    expect(writtenKeys.every((k) => !k.startsWith('.dct-progress.damaged-'))).toBe(true);
     expect(writtenKeys.some((k) => k === '.dct-progress.json')).toBe(true);
     expect(writtenKeys.some((k) => /^asset_export_.*\.csv$/.test(k))).toBe(true);
     expect(writtenKeys.some((k) => k.endsWith('.tmp'))).toBe(false);

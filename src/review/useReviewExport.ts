@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ConsentedListResult } from '../list';
-import type { ProgressSaveEntry } from '../folder';
+import type { IngestedAsset, ProgressSaveEntry } from '../folder';
+import { recheckAssetFiles, type FileHasher, type FileRecheckProblem } from './fileRecheck';
 import type { AssetTagState } from '../tagging';
-import { buildKnownPersonIds, isAssetDone } from '../tagging';
+import { buildPersonEligibility, isAssetDone } from '../tagging';
 import {
   validateExportWithConsentedList,
   type ValidationFinding,
@@ -28,6 +29,12 @@ export interface UseReviewExportInput {
   directoryHandle: FileSystemDirectoryHandle;
   hashingCompleted: boolean;
   recordSave: (entry: ProgressSaveEntry) => Promise<void>;
+  /** R-46: the scanned files, checked again on disk before the sheet is written */
+  ingestedAssets?: readonly IngestedAsset[];
+  /** R-46: called with the files found changed or missing; the save is then blocked */
+  onFilesChangedOnDisk?: (problems: FileRecheckProblem[]) => void;
+  /** Test seam for the re-check hash */
+  recheckHasher?: FileHasher;
 }
 
 function sanitizeFindingMessage(
@@ -116,6 +123,9 @@ export function useReviewExport({
   directoryHandle,
   hashingCompleted,
   recordSave,
+  ingestedAssets,
+  onFilesChangedOnDisk,
+  recheckHasher,
 }: UseReviewExportInput): ReviewCandidate {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -131,10 +141,30 @@ export function useReviewExport({
     () => validateExportWithConsentedList(consentedList, sheet.csvText, new Date()),
     [consentedList, sheet.csvText]
   );
-  const knownPersonIds = useMemo(() => buildKnownPersonIds(consentedList), [consentedList]);
+  const personEligibility = useMemo(() => buildPersonEligibility(consentedList), [consentedList]);
   const notDoneAssets = useMemo(
-    () => assets.filter((asset) => !isAssetDone(asset, knownPersonIds)),
-    [assets, knownPersonIds]
+    () => assets.filter((asset) => !isAssetDone(asset, personEligibility)),
+    [assets, personEligibility]
+  );
+  // R-52: a batch sheet holds only the assets that are done (active ones; deletions go through
+  // Corrections)
+  const doneAssets = useMemo(
+    () =>
+      assets.filter(
+        (asset) => asset.state === 'active' && isAssetDone(asset, personEligibility)
+      ),
+    [assets, personEligibility]
+  );
+  const doneSheet = useMemo(
+    () => buildExportSheet(doneAssets, consentedList, collectionRef),
+    [doneAssets, consentedList, collectionRef]
+  );
+  const doneReport = useMemo(
+    () =>
+      doneAssets.length > 0
+        ? validateExportWithConsentedList(consentedList, doneSheet.csvText, new Date())
+        : null,
+    [consentedList, doneAssets.length, doneSheet.csvText]
   );
   const readinessErrors = useMemo(
     () =>
@@ -194,6 +224,11 @@ export function useReviewExport({
     ]
   );
   const currentSignature = useMemo(() => contentSignature(sheet.rows), [sheet.rows]);
+  const doneSignature = useMemo(() => contentSignature(doneSheet.rows), [doneSheet.rows]);
+  const lastSavedIsCurrent =
+    lastSaved !== null &&
+    (lastSavedSignatureRef.current === currentSignature ||
+      lastSavedSignatureRef.current === doneSignature);
   const canSave =
     report.errors.length === 0 &&
     notDoneAssets.length === 0 &&
@@ -201,15 +236,27 @@ export function useReviewExport({
     sheet.missingHashAssets.length === 0 &&
     collectionRef.trim().length > 0 &&
     !isSaving;
+  const canSaveDone =
+    notDoneAssets.length > 0 &&
+    doneAssets.length > 0 &&
+    doneReport !== null &&
+    doneReport.errors.length === 0 &&
+    doneSheet.missingHashAssets.length === 0 &&
+    collectionRef.trim().length > 0 &&
+    !isSaving;
   const canDownload =
-    (lastSaved !== null && lastSavedSignatureRef.current === currentSignature) ||
+    lastSavedIsCurrent ||
     (report.valid &&
       notDoneAssets.length === 0 &&
       hashingCompleted &&
       sheet.missingHashAssets.length === 0 &&
       collectionRef.trim().length > 0);
 
-  const saveSheet = useCallback(async (): Promise<SaveSheetResult> => {
+  const saveSheet = useCallback(async (options?: { doneOnly?: boolean }): Promise<SaveSheetResult> => {
+    const doneOnly = options?.doneOnly === true;
+    const sourceAssets = doneOnly
+      ? assets.filter((asset) => asset.state === 'active' && isAssetDone(asset, personEligibility))
+      : assets;
     if (isSaving) {
       return {
         saved: false,
@@ -240,7 +287,7 @@ export function useReviewExport({
     }
 
     const freshSheet = buildExportSheet(
-      assets,
+      sourceAssets,
       consentedList,
       collectionRef,
       new Date(),
@@ -254,8 +301,8 @@ export function useReviewExport({
     );
     if (
       validation.errors.length > 0 ||
-      notDoneAssets.length > 0 ||
-      !hashingCompleted ||
+      (doneOnly ? sourceAssets.length === 0 : notDoneAssets.length > 0) ||
+      (!doneOnly && !hashingCompleted) ||
       freshSheet.missingHashAssets.length > 0 ||
       !collectionRef.trim()
     ) {
@@ -271,6 +318,39 @@ export function useReviewExport({
         heldAssets: freshSheet.heldAssets,
         error,
       };
+    }
+
+    if (ingestedAssets) {
+      const byId = new Map(ingestedAssets.map((asset) => [asset.assetId, asset]));
+      const sheetAssetIds = new Set(freshSheet.rows.map((row) => row.asset_id));
+      const recheck = await recheckAssetFiles(
+        sourceAssets.filter((asset) => sheetAssetIds.has(asset.assetId)),
+        byId,
+        recheckHasher
+      );
+      if (recheck.problems.length > 0) {
+        const changedCount = recheck.problems.filter((p) => p.kind === 'changed').length;
+        const missingCount = recheck.problems.length - changedCount;
+        const parts = [
+          changedCount > 0 ? `${changedCount} changed` : '',
+          missingCount > 0 ? `${missingCount} missing` : '',
+        ].filter(Boolean);
+        const error = `Files changed on disk since they were tagged (${parts.join(', ')}): ${recheck.problems
+          .map((p) => p.assetId)
+          .join(', ')}. Check their tags, then save again.`;
+        onFilesChangedOnDisk?.(recheck.problems);
+        setSaveError(error);
+        setIsSaving(false);
+        return {
+          saved: false,
+          fileName: freshSheet.fileName,
+          exportId: freshSheet.exportId,
+          savedAt: freshSheet.exportedAt,
+          csvText: freshSheet.csvText,
+          heldAssets: freshSheet.heldAssets,
+          error,
+        };
+      }
     }
 
     try {
@@ -335,13 +415,17 @@ export function useReviewExport({
     consentedList,
     directoryHandle,
     hashingCompleted,
+    ingestedAssets,
     isSaving,
     notDoneAssets.length,
+    onFilesChangedOnDisk,
+    personEligibility,
+    recheckHasher,
     recordSave,
   ]);
 
   const downloadCopy = useCallback((): boolean => {
-    if (lastSaved && lastSavedSignatureRef.current === currentSignature) {
+    if (lastSaved && lastSavedIsCurrent) {
       triggerCsvDownload(lastSaved.fileName, lastSaved.csvText);
       return true;
     }
@@ -366,9 +450,9 @@ export function useReviewExport({
     assets,
     collectionRef,
     consentedList,
-    currentSignature,
     hashingCompleted,
     lastSaved,
+    lastSavedIsCurrent,
     notDoneAssets.length,
   ]);
 
@@ -378,6 +462,8 @@ export function useReviewExport({
     warnings,
     metrics,
     canSave,
+    canSaveDone,
+    doneAssetCount: doneAssets.length,
     canDownload,
     filenameWarnings,
     saveSheet,

@@ -1,12 +1,20 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, HardDrive, UserX } from 'lucide-react';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { Undo2, ArrowLeft, CheckCircle2, Loader2, HardDrive, UserX } from 'lucide-react';
 import type { AggregateProgress, AssetType } from '../folder';
 import type { ConsentedListResult } from '../list';
 import { CenterViewerPane, type ViewerKeyboardActions } from '../viewers';
 import { AssetListPane } from './AssetListPane';
 import { PeoplePanel } from './PeoplePanel';
+import { getIneligibleTags } from './selectors';
 import type { TaggingWorkspaceController } from './useTaggingWorkspace';
-import type { TaggingFilterStatus, TaggingFilterType } from './types';
+import type { AssetTagState, TaggingFilterStatus, TaggingFilterType } from './types';
+import {
+  TAG_COPY_SKIP_LABELS,
+  hasTagsToCopy,
+  planTagCopy,
+  previousAsset,
+  type TagCopyResult,
+} from './bulkTagging';
 
 interface TaggingWorkspaceProps {
   controller: TaggingWorkspaceController;
@@ -82,24 +90,25 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     filteredAssets,
     activeAsset,
     stats,
-    knownPersonIds,
-    withdrawnResets,
-    resetWithdrawnPersons,
+    personEligibility,
+    ineligibleResets,
+    resetIneligibleTags,
     fileLookup,
     saves,
     saveStatus,
     flushProgress,
   } = controller;
 
-  const [confirmingWithdrawnBatch, setConfirmingWithdrawnBatch] = useState(false);
-  const withdrawnTagCount = withdrawnResets.reduce(
+  const [confirmingIneligibleBatch, setConfirmingIneligibleBatch] = useState(false);
+  const undoCount = state.undoStack?.length ?? 0;
+  const ineligibleTagCount = ineligibleResets.reduce(
     (total, reset) => total + reset.personIds.length,
     0
   );
-  const activeWithdrawnPersonIds =
-    (activeAsset &&
-      withdrawnResets.find((reset) => reset.assetId === activeAsset.assetId)?.personIds) ||
-    [];
+  const activeIneligibleTags = useMemo(
+    () => (activeAsset ? getIneligibleTags(activeAsset, personEligibility) : []),
+    [activeAsset, personEligibility]
+  );
 
   const [leftWidth, setLeftWidth] = useState(290);
   const [rightWidth, setRightWidth] = useState(350);
@@ -123,6 +132,52 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     },
     [dispatch]
   );
+
+  // R-51: copy tags to several assets, or from the previous one
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+
+  const toggleBulkSelect = useCallback((assetId: string) => {
+    setBulkSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(assetId)) next.delete(assetId);
+      else next.add(assetId);
+      return next;
+    });
+  }, []);
+
+  const applyTagCopy = useCallback(
+    (source: AssetTagState, targets: AssetTagState[]) => {
+      if (!consentedList) return;
+      if (!hasTagsToCopy(source)) {
+        setBulkMessage(`${source.assetId} has no tags to copy.`);
+        return;
+      }
+      const result = planTagCopy(source, targets, consentedList);
+      if (result.plans.length > 0) {
+        dispatch({ type: 'APPLY_TAG_COPY', plans: result.plans });
+      }
+      setBulkMessage(describeTagCopy(source.assetId, result));
+    },
+    [consentedList, dispatch]
+  );
+
+  const applyToSelected = useCallback(() => {
+    if (!activeAsset) return;
+    const targets = state.assets.filter((asset) => bulkSelectedIds.has(asset.assetId));
+    applyTagCopy(activeAsset, targets);
+  }, [activeAsset, applyTagCopy, bulkSelectedIds, state.assets]);
+
+  const copyFromPrevious = useCallback(() => {
+    if (!activeAsset) return;
+    const source = previousAsset(filteredAssets, activeAsset.assetId);
+    if (!source) {
+      setBulkMessage('There is no previous asset in the list to copy from.');
+      return;
+    }
+    applyTagCopy(source, [activeAsset]);
+  }, [activeAsset, applyTagCopy, filteredAssets]);
 
   const goToPrevAsset = useCallback(() => {
     if (activeFilteredIndex > 0) {
@@ -152,6 +207,18 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     let spaceHandled = false;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // R-50: Ctrl+Z / Cmd+Z undoes the last tagging change, outside text fields
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === 'z' || e.key === 'Z') &&
+        !isEditableElement(e.target)
+      ) {
+        e.preventDefault();
+        dispatch({ type: 'UNDO' });
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
@@ -226,6 +293,14 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             dispatch({ type: 'INCREMENT_BYSTANDER', assetId: activeAsset.assetId });
           }
           break;
+        case 'c':
+        case 'C':
+          // R-51: copy tags from the previous asset in the list
+          if (activeAsset) {
+            e.preventDefault();
+            copyFromPrevious();
+          }
+          break;
       }
     };
 
@@ -243,7 +318,7 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
       window.removeEventListener('keyup', handleKeyUp, { capture: true });
     };
-  }, [activeAsset, dispatch, goToPrevAsset, goToNextAsset]);
+  }, [activeAsset, copyFromPrevious, dispatch, goToPrevAsset, goToNextAsset]);
 
   // Pane drag-resize handlers (app-design.md §2.5)
   useEffect(() => {
@@ -292,6 +367,19 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Start</span>
+          </button>
+
+          {/* R-50: undo the last tagging change */}
+          <button
+            type="button"
+            data-testid="undo-btn"
+            onClick={() => dispatch({ type: 'UNDO' })}
+            disabled={undoCount === 0}
+            title="Undo the last tagging change (Ctrl+Z)"
+            className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium transition disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Undo{undoCount > 0 ? ` (${undoCount})` : ''}</span>
           </button>
 
           {consentedList && (
@@ -362,54 +450,153 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
                 In-session state
               </span>
             )}
+            {saveStatus === 'conflict' && (
+              <span className="text-rose-700">Auto-save stopped</span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Participants no longer on the loaded consented list (e.g. consent withdrawn) */}
-      {withdrawnResets.length > 0 && (
+      {/* R-47: someone else changed the progress file; auto-save stopped */}
+      {saveStatus === 'conflict' && (
+        <div
+          data-testid="progress-conflict-banner"
+          role="alert"
+          className="mx-4 mt-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-950"
+        >
+          <p className="font-semibold">The progress file was changed outside this window</p>
+          <p className="mt-0.5">
+            Another DCT window or another program wrote <span className="font-mono">.dct-progress.json</span>.
+            Auto-save has stopped so that neither copy is overwritten; changes made here from now on
+            are not saved. Close the other window, then open the folder again.
+          </p>
+        </div>
+      )}
+
+      {/* R-51: copy tags to several assets, or from the previous asset */}
+      <div
+        data-testid="bulk-tag-bar"
+        className="mx-4 mt-3 flex flex-wrap items-center gap-2 text-xs"
+      >
+        <button
+          type="button"
+          data-testid="copy-previous-btn"
+          onClick={copyFromPrevious}
+          disabled={!activeAsset || activeFilteredIndex <= 0}
+          title="Add the previous asset's tags to this one (c)"
+          className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          Copy tags from previous (c)
+        </button>
+        <button
+          type="button"
+          data-testid="select-mode-btn"
+          aria-pressed={selectionMode}
+          onClick={() => {
+            setSelectionMode((on) => !on);
+            setBulkSelectedIds(new Set());
+          }}
+          className={`px-2.5 py-1 rounded border font-medium ${
+            selectionMode
+              ? 'bg-slate-900 text-white border-slate-900'
+              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+          }`}
+        >
+          {selectionMode ? 'Done selecting' : 'Select several'}
+        </button>
+        {selectionMode && (
+          <>
+            <span data-testid="bulk-selected-count" className="text-slate-700">
+              {bulkSelectedIds.size} selected
+            </span>
+            <button
+              type="button"
+              data-testid="bulk-select-shown-btn"
+              onClick={() => setBulkSelectedIds(new Set(filteredAssets.map((a) => a.assetId)))}
+              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            >
+              Select all shown
+            </button>
+            <button
+              type="button"
+              data-testid="bulk-clear-btn"
+              onClick={() => setBulkSelectedIds(new Set())}
+              disabled={bulkSelectedIds.size === 0}
+              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              data-testid="bulk-apply-btn"
+              onClick={applyToSelected}
+              disabled={!activeAsset || bulkSelectedIds.size === 0}
+              className="px-2.5 py-1 rounded border border-sky-700 bg-sky-700 text-white font-medium hover:bg-sky-800 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Add tags of {activeAsset?.assetId ?? 'the open asset'} to selected
+            </button>
+          </>
+        )}
+        {bulkMessage && (
+          <span data-testid="bulk-result" role="status" className="text-slate-700">
+            {bulkMessage}{' '}
+            <button
+              type="button"
+              onClick={() => setBulkMessage(null)}
+              className="underline text-slate-600"
+              aria-label="Dismiss"
+            >
+              ok
+            </button>
+          </span>
+        )}
+      </div>
+
+      {/* Tagged people the loaded list no longer allows (R-42): withdrawn, minor, expired */}
+      {ineligibleResets.length > 0 && (
         <div
           role="alert"
-          data-testid="withdrawn-batch-banner"
+          data-testid="ineligible-batch-banner"
           className="bg-red-50 border-b border-red-300 px-4 py-2 text-xs text-red-900 flex items-center justify-between gap-3 flex-shrink-0"
         >
           <div className="flex items-start space-x-1.5">
             <UserX className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-700" />
-            <span data-testid="withdrawn-batch-summary">
-              {withdrawnResets.length === 1 ? '1 asset has' : `${withdrawnResets.length} assets have`}{' '}
-              {withdrawnTagCount === 1 ? '1 tagged participant' : `${withdrawnTagCount} tagged participants`}{' '}
-              who {withdrawnTagCount === 1 ? 'is' : 'are'} not on the current consented list (consent
-              withdrawn or removed). Resetting removes those tags and counts each as a bystander;
-              the assets will be held until redacted or deleted.
+            <span data-testid="ineligible-batch-summary">
+              {ineligibleResets.length === 1 ? '1 asset has' : `${ineligibleResets.length} assets have`}{' '}
+              {ineligibleTagCount === 1 ? '1 tagged participant' : `${ineligibleTagCount} tagged participants`}{' '}
+              who {ineligibleTagCount === 1 ? 'is' : 'are'} no longer eligible: not on the current
+              consented list (consent withdrawn or removed), marked as a minor, or with consent that
+              had expired before capture. Resetting removes those tags and counts each as a
+              bystander; the assets will be held until redacted or deleted.
             </span>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <button
               type="button"
-              data-testid="withdrawn-show-btn"
-              onClick={() => dispatch({ type: 'SET_STATUS_FILTER', filter: 'withdrawn' })}
+              data-testid="ineligible-show-btn"
+              onClick={() => dispatch({ type: 'SET_STATUS_FILTER', filter: 'ineligible' })}
               className="px-2 py-1 rounded border border-red-300 bg-white text-red-800 hover:bg-red-100"
             >
               Show affected
             </button>
-            {confirmingWithdrawnBatch ? (
+            {confirmingIneligibleBatch ? (
               <>
                 <button
                   type="button"
-                  data-testid="withdrawn-batch-confirm-btn"
+                  data-testid="ineligible-batch-confirm-btn"
                   onClick={() => {
-                    setConfirmingWithdrawnBatch(false);
-                    resetWithdrawnPersons();
+                    setConfirmingIneligibleBatch(false);
+                    resetIneligibleTags();
                   }}
                   className="px-2 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800"
                 >
-                  Confirm reset of {withdrawnResets.length}{' '}
-                  {withdrawnResets.length === 1 ? 'asset' : 'assets'}
+                  Confirm reset of {ineligibleResets.length}{' '}
+                  {ineligibleResets.length === 1 ? 'asset' : 'assets'}
                 </button>
                 <button
                   type="button"
-                  data-testid="withdrawn-batch-cancel-btn"
-                  onClick={() => setConfirmingWithdrawnBatch(false)}
+                  data-testid="ineligible-batch-cancel-btn"
+                  onClick={() => setConfirmingIneligibleBatch(false)}
                   className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
@@ -418,8 +605,8 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             ) : (
               <button
                 type="button"
-                data-testid="withdrawn-batch-reset-btn"
-                onClick={() => setConfirmingWithdrawnBatch(true)}
+                data-testid="ineligible-batch-reset-btn"
+                onClick={() => setConfirmingIneligibleBatch(true)}
                 className="px-2 py-1 rounded border border-red-400 bg-white text-red-800 font-medium hover:bg-red-100"
               >
                 Reset all…
@@ -440,8 +627,11 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
           typeFilter={state.typeFilter}
           searchQuery={state.assetSearchQuery}
           widthPx={leftWidth}
-          knownPersonIds={knownPersonIds}
+          personEligibility={personEligibility}
           onSelectAsset={handleSelectAsset}
+          selectionMode={selectionMode}
+          bulkSelectedIds={bulkSelectedIds}
+          onToggleBulkSelect={toggleBulkSelect}
           onStatusFilterChange={(filter: TaggingFilterStatus) =>
             dispatch({ type: 'SET_STATUS_FILTER', filter })
           }
@@ -577,13 +767,32 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             dispatch({ type: 'TOGGLE_NO_PERSON', assetId: activeAsset.assetId });
           }}
           onRequestNewList={() => void handleBack()}
-          withdrawnPersonIds={activeWithdrawnPersonIds}
-          onResetWithdrawnPersons={() => {
+          ineligibleTags={activeIneligibleTags}
+          onResetIneligibleTags={() => {
             if (!activeAsset) return;
-            resetWithdrawnPersons([activeAsset.assetId]);
+            resetIneligibleTags([activeAsset.assetId]);
           }}
         />
       </div>
     </div>
   );
 };
+
+/** R-51: what a tag copy did, with asset paths and counts only (no names). */
+function describeTagCopy(sourceId: string, result: TagCopyResult): string {
+  const parts = [`Added tags of ${sourceId} to ${result.plans.length} asset(s).`];
+  const bySkip = new Map<string, number>();
+  for (const skip of result.skipped) {
+    if (skip.reason === 'source') continue;
+    const label = TAG_COPY_SKIP_LABELS[skip.reason];
+    bySkip.set(label, (bySkip.get(label) ?? 0) + 1);
+  }
+  for (const [label, count] of bySkip) parts.push(`${count} skipped: ${label}.`);
+  const notAdded = result.notAdded.reduce((n, entry) => n + entry.personIds.length, 0);
+  if (notAdded > 0) {
+    parts.push(
+      `${notAdded} person tag(s) not added: not selectable at that capture time, or the sensor already has its wearer.`
+    );
+  }
+  return parts.join(' ');
+}

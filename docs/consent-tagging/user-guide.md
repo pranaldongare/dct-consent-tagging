@@ -29,15 +29,18 @@ Open Chrome or Edge to `http://localhost:4173`.
 1. **Open collection folder**: Click **Open collection folder** and choose the folder containing your captured files.
    - Every file in the folder and subfolders is listed with `/` separators (`asset_id`) and classified (`image`, `video`, `audio`, `sensor`, `document`, `other`). Hidden dotfiles and previous `asset_export_*.csv` files are excluded automatically.
    - If the folder contains an optional `dct-types.json` mapping (for example `{"sensor": [".edf", ".bin"]}`), custom extensions are applied immediately.
-   - Capture timestamps are read from EXIF `DateTimeOriginal` (converted from the configured capture timezone to UTC), MP4/MOV `mvhd` creation time, or file last-modified time (flagged in the table).
+   - Capture timestamps are read from EXIF `DateTimeOriginal` (converted to UTC from the **Camera clock time zone** chosen on the Start screen; default `Asia/Kolkata`, remembered with the collection's progress; changing it re-reads the photo times), MP4/MOV `mvhd` creation time, or file last-modified time (flagged in the table).
    - SHA-256 checksums stream in the background in 8 MB chunks so large folders and multi-gigabyte videos keep the interface responsive.
 2. **Load consented list**: Click **Load consented list** and choose the project's `consented_list_*.csv` file (usually kept outside the collection folder).
    - The app validates rules `L01–L04`; invalid files are refused whole with the rule code.
    - When resuming a folder that already has `.dct-progress.json`, lists for a different `project_id` are refused (`RESUME_MISMATCH`).
+   - A list older than the newest one already used for this collection is refused (`STALE_LIST`): an older list can still contain people who have since withdrawn. Always load the latest list from CMP.
    - Minors (`is_minor = true`) and participants whose consent had already expired are clearly badged and cannot be selected.
 3. **Confirm collection name & proceed**: Review the editable **Collection Reference** (`collection_ref`, prefilled from the folder name), then click **Start tagging** (or **Resume collection** if `.dct-progress.json` was detected).
 
 ### Resume Banner & 7-Day Reminder
+- **One tab per folder**: if the folder is already open in another DCT tab, the Start screen says so and waits; close the other tab, or choose **Continue in this tab**. If another window or program changes `.dct-progress.json` while you work, auto-save stops and a banner says so, so neither copy is overwritten; close the other window and open the folder again.
+- **Damaged or missing progress file**: the app keeps `.dct-progress.bak.json`, a copy of the last good progress file. If `.dct-progress.json` cannot be read, tagging pauses and the Start screen offers **Restore from backup**, **Rebuild from N saved sheets** or **Start fresh**; the damaged file is kept as `.dct-progress.damaged-<timestamp>.json` whatever you choose. If the progress file is missing but saved sheets are in the folder, you can rebuild the tags from them.
 - When reopening a folder with `.dct-progress.json`, the Start screen displays how many assets were **Restored tagged**, newly added (**New untagged**), removed from disk (**Missing files**), or edited since the last save (**Changed files**).
 - If the most recent saved export is more than **7 days** old, a reminder banner prompts you to delete the consented list CSV from the collection machine once the export is accepted.
 
@@ -61,8 +64,10 @@ The workspace has three resizable panes:
   - Search participants by **display name** or **contact hint**. Click **Select** to add a person chip (`✕` removes a person prior to final export).
   - **Others in this asset (0–20)**: Records anyone who appears in the asset who is not on the consented list or cannot be identified.
   - **No person in this asset**: Mutually exclusive with selected people and bystanders; marks empty rooms or environmental sensor traces as *done*.
+  - **Tagging several assets at once**: tag one asset, click **Select several** above the panes, pick the other assets in the list (a click now toggles an asset), then **Add tags of … to selected**. Copying only adds people and raises bystander counts; it never removes anything. People not selectable for an asset (for example, consent expired before it was captured) are skipped, and the line next to the buttons says how many. **Undo** takes back the whole copy.
+  - **Sensor recordings** take one person, the wearer: once you select them, nobody else can be selected, and there is no bystander count. A sensor tagged with more (from older progress) shows a warning; remove the extra tags.
   - Assets with **only bystanders** and no consented person are never *done* and display *bystander only — delete this file*.
-  - **Participant no longer on the list**: if you load a newer consented list and someone you already tagged is not on it (usually because they withdrew consent), their chip turns red and reads *Not on current list*, the asset shows *not on current list — reset tags*, and a red banner above the panes counts the affected assets. Use **Reset tags…** in the people panel for one asset, or **Reset all…** in the banner, and confirm. Each such tag is removed and counted as one bystander, because the person is still in the file. The asset is then held until you redact or delete it (see §5). If nobody else was tagged, it becomes *bystander only — delete this file*.
+  - **Tag no longer eligible**: if you load a newer consented list and someone you already tagged is not on it (usually because they withdrew consent), is now marked as a minor, or has a consent that expired before the file was captured, their chip turns red and shows the reason, the asset shows *tag not eligible — reset tags*, and a red banner above the panes counts the affected assets. Use **Reset tags…** in the people panel for one asset, or **Reset all…** in the banner, and confirm. Each such tag is removed and counted as one bystander, because the person is still in the file. The asset is then held until you redact or delete it (see §5). If nobody else was tagged, it becomes *bystander only — delete this file*.
 
 Progress is written atomically to `.dct-progress.json` (identifiers only) within **1 second** of each change. Use **Back to Start**, **Review & Save**, or **Corrections & Deletions** in the top bar at any time.
 
@@ -78,6 +83,8 @@ Progress is written atomically to `.dct-progress.json` (identifiers only) within
 | Inside search box | `Escape` | Clear search query, then blur search box |
 | Bystanders | `b` | Increment bystander count by 1 (up to 20) |
 | Empty asset | `n` | Toggle **No person in this asset** |
+| Copy tags | `c` | Add the previous asset's tags to the open one (only adds; people not selectable for this asset are skipped) |
+| Undo | `Ctrl+Z` / `Cmd+Z` | Undo the last tagging change (also the **Undo** button in the top bar; up to 50 changes, cleared after a save holds assets, a redaction, a deletion or opening another folder) |
 | Pane splitters | `←` / `→` / `Home` / `End` | Resize left or right pane via keyboard when separator is focused |
 
 ---
@@ -92,7 +99,7 @@ Progress is written atomically to `.dct-progress.json` (identifiers only) within
    - `[W02]` Assets containing bystanders (these will be **held** on import until redacted or deleted).
    - `[CAPTURE_TIME]` Assets whose capture timestamp came from the file's last-modified date.
    - `[FILENAME_PII]` Asset filenames or subfolder paths matching a participant's name.
-4. Click **Save sheet** once all hashes finish and **0 errors** remain. The app writes `asset_export_<collection_ref>_<YYYYMMDDTHHMMSSZ>.csv` into the collection folder and records the save in `.dct-progress.json`. Use **Download a copy** to download an identical CSV copy if needed.
+4. Click **Save sheet** once all hashes finish and **0 errors** remain. The app writes `asset_export_<collection_ref>_<YYYYMMDDTHHMMSSZ>.csv` into the collection folder and records the save in `.dct-progress.json`. Use **Download a copy** to download an identical CSV copy if needed. If you need to hand over what is finished before the whole folder is tagged, **Save done assets only (N)** saves a sheet with just the done assets; save the full sheet later (an asset in a later sheet replaces its earlier rows). Before writing, the app checks each file again: if one was edited or removed since you tagged it, the save stops, names the file, and flags it *changed — check tags* or *missing* in the workspace. Check its tags (or restore the file) and save again.
 
 Optional CLI verification on the saved folder:
 
