@@ -64,6 +64,7 @@ The workspace has three resizable panes:
   - Search participants by **display name** or **contact hint**. Click **Select** to add a person chip (`✕` removes a person prior to final export).
   - **Others in this asset (0–20)**: Records anyone who appears in the asset who is not on the consented list or cannot be identified.
   - **No person in this asset**: Mutually exclusive with selected people and bystanders; marks empty rooms or environmental sensor traces as *done*.
+  - **Sensor recordings** take one person, the wearer: once you select them, nobody else can be selected, and there is no bystander count. A sensor tagged with more (from older progress) shows a warning; remove the extra tags.
   - Assets with **only bystanders** and no consented person are never *done* and display *bystander only — delete this file*.
   - **Tag no longer eligible**: if you load a newer consented list and someone you already tagged is not on it (usually because they withdrew consent), is now marked as a minor, or has a consent that expired before the file was captured, their chip turns red and shows the reason, the asset shows *tag not eligible — reset tags*, and a red banner above the panes counts the affected assets. Use **Reset tags…** in the people panel for one asset, or **Reset all…** in the banner, and confirm. Each such tag is removed and counted as one bystander, because the person is still in the file. The asset is then held until you redact or delete it (see §5). If nobody else was tagged, it becomes *bystander only — delete this file*.
 

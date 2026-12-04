@@ -116,6 +116,23 @@ export function isBystanderOnly(asset: AssetTagState): boolean {
   return asset.personIds.length === 0 && asset.bystanderCount > 0 && !asset.noPerson;
 }
 
+/** R-49: a sensor recording belongs to one wearer and has no bystanders. */
+export const SENSOR_MAX_PEOPLE = 1;
+
+export function isSensorFull(asset: AssetTagState): boolean {
+  return asset.assetType === 'sensor' && asset.personIds.length >= SENSOR_MAX_PEOPLE;
+}
+
+/** R-49: tags a sensor recording should not have (made before the rule, or by a reset). */
+export function getSensorRuleIssue(
+  asset: AssetTagState
+): { extraPeople: number; bystanders: number } | null {
+  if (asset.assetType !== 'sensor' || asset.state === 'deleted') return null;
+  const extraPeople = Math.max(0, asset.personIds.length - SENSOR_MAX_PEOPLE);
+  if (extraPeople === 0 && asset.bystanderCount === 0) return null;
+  return { extraPeople, bystanders: asset.bystanderCount };
+}
+
 export function isAssetDone(asset: AssetTagState, personEligibility?: PersonEligibility): boolean {
   if (asset.state === 'deleted') {
     return true;

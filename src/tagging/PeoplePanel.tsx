@@ -15,6 +15,8 @@ import {
   getPeoplePanelPrompt,
   INELIGIBLE_REASON_LABELS,
   isBystanderOnly,
+  isSensorFull,
+  getSensorRuleIssue,
   type IneligibleTag,
 } from './selectors';
 import type { AssetTagState } from './types';
@@ -114,6 +116,10 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   }
 
   const prompt = getPeoplePanelPrompt(asset.assetType);
+  // R-49: one wearer and no bystanders on a sensor recording
+  const isSensor = asset.assetType === 'sensor';
+  const sensorFull = isSensorFull(asset);
+  const sensorIssue = getSensorRuleIssue(asset);
   const bystanderOnlyError = isBystanderOnly(asset);
   const isLockedLifecycleState =
     asset.state === 'deleted' || asset.presenceStatus === 'missing';
@@ -130,7 +136,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (asset.noPerson || isLockedLifecycleState) return;
+      if (asset.noPerson || isLockedLifecycleState || sensorFull) return;
       const firstSelectable = evaluatedPeople.find(
         (entry) => entry.selectability.isSelectable && !asset.personIds.includes(entry.person.personId)
       );
@@ -328,7 +334,28 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
           )}
         </div>
 
+        {/* R-49: a sensor recording tagged with more than its wearer */}
+        {sensorIssue && (
+          <div
+            data-testid="sensor-rule-warning"
+            role="alert"
+            className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-[11px] text-amber-950"
+          >
+            <p className="font-semibold">A sensor recording has one wearer and no bystanders</p>
+            <p className="mt-0.5">
+              {sensorIssue.extraPeople > 0
+                ? `This one has ${asset.personIds.length} people tagged. Keep the wearer and remove the others. `
+                : ''}
+              {sensorIssue.bystanders > 0
+                ? `It has ${sensorIssue.bystanders} bystander(s): if someone else's data is in it, delete or redact the file in Corrections; otherwise reduce the count.`
+                : ''}
+            </p>
+          </div>
+        )}
+
         {/* Bystanders Stepper (0-20) & Bystander-only Error Banner (R-18, R-20, R-34) */}
+        {/* R-49: not offered on a sensor recording, unless it already has bystanders to take away */}
+        {(!isSensor || asset.bystanderCount > 0) && (
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5">
           <div className="flex items-center justify-between">
             <div>
@@ -367,6 +394,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                 disabled={
                   isLockedLifecycleState ||
                   asset.noPerson ||
+                  isSensor ||
                   asset.bystanderCount >= MAX_BYSTANDER_COUNT
                 }
                 aria-label="Increase bystanders"
@@ -404,6 +432,7 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* No Person Toggle (R-19, T-06) */}
         <div className="space-y-1">
@@ -476,7 +505,8 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             ) : (
               evaluatedPeople.map(({ person, selectability }) => {
                 const alreadySelected = asset.personIds.includes(person.personId);
-                const isDisabledByNoPerson = asset.noPerson || isLockedLifecycleState;
+                const isDisabledByNoPerson =
+                  asset.noPerson || isLockedLifecycleState || sensorFull;
 
                 return (
                   <div
@@ -525,6 +555,11 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                           type="button"
                           data-testid={`select-person-btn-${person.personId}`}
                           disabled={isDisabledByNoPerson}
+                          title={
+                            sensorFull
+                              ? 'A sensor recording has one wearer: remove the current one first'
+                              : undefined
+                          }
                           onClick={(e) => {
                             onAddPerson(person.personId, true);
                             if (e.detail === 0) {

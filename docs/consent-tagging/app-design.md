@@ -94,7 +94,7 @@ What "appears in" means depends on the type, and the people panel says so in its
 | image | is visible | is visible and not on the list, or cannot be identified |
 | video | is visible **or** heard at any point | is visible or heard at any point and not on the list |
 | audio | is heard (voice) | is heard and not on the list, or cannot be identified |
-| sensor | wore or was measured by the device | — (sensors record one person; use "no person" for environmental sensors) |
+| sensor | wore or was measured by the device | — (sensors record one person, R-49: a second person cannot be selected and there is no bystander stepper; use "no person" for environmental sensors) |
 | document | is named, pictured or otherwise identifiable in it | is identifiable in it and not on the list |
 | other | is in it in any identifiable way | is in it and not on the list |
 

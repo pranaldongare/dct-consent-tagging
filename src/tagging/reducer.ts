@@ -334,6 +334,10 @@ export function taggingReducer(
         if (asset.personIds.includes(action.personId)) {
           return asset;
         }
+        // R-49: a sensor recording has one wearer
+        if (asset.assetType === 'sensor' && asset.personIds.length >= 1) {
+          return asset;
+        }
         return {
           ...asset,
           personIds: [...asset.personIds, action.personId],
@@ -427,6 +431,10 @@ export function taggingReducer(
         }
         // R-34: A held asset's bystander count cannot be cleared via workspace controls
         const targetCount = asset.isHeldFromSave ? Math.max(1, clamped) : clamped;
+        // R-49: bystanders cannot be added to a sensor recording, only taken away
+        if (asset.assetType === 'sensor' && targetCount > asset.bystanderCount) {
+          return asset;
+        }
         if (asset.bystanderCount === targetCount) {
           return asset;
         }
@@ -441,6 +449,10 @@ export function taggingReducer(
     case 'INCREMENT_BYSTANDER': {
       const nextAssets = updateAssetById(state.assets, action.assetId, (asset) => {
         if (asset.noPerson || asset.state === 'deleted' || asset.presenceStatus === 'missing') {
+          return asset;
+        }
+        // R-49: bystanders cannot be added to a sensor recording
+        if (asset.assetType === 'sensor') {
           return asset;
         }
         const nextCount = clampBystanderCount(asset.bystanderCount + 1);
