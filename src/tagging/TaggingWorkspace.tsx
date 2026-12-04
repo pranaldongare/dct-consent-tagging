@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, HardDrive, UserX } from 'lucide-react';
+import { Undo2, ArrowLeft, CheckCircle2, Loader2, HardDrive, UserX } from 'lucide-react';
 import type { AggregateProgress, AssetType } from '../folder';
 import type { ConsentedListResult } from '../list';
 import { CenterViewerPane, type ViewerKeyboardActions } from '../viewers';
@@ -93,6 +93,7 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
   } = controller;
 
   const [confirmingIneligibleBatch, setConfirmingIneligibleBatch] = useState(false);
+  const undoCount = state.undoStack?.length ?? 0;
   const ineligibleTagCount = ineligibleResets.reduce(
     (total, reset) => total + reset.personIds.length,
     0
@@ -153,6 +154,18 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     let spaceHandled = false;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // R-50: Ctrl+Z / Cmd+Z undoes the last tagging change, outside text fields
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key === 'z' || e.key === 'Z') &&
+        !isEditableElement(e.target)
+      ) {
+        e.preventDefault();
+        dispatch({ type: 'UNDO' });
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
@@ -293,6 +306,19 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Start</span>
+          </button>
+
+          {/* R-50: undo the last tagging change */}
+          <button
+            type="button"
+            data-testid="undo-btn"
+            onClick={() => dispatch({ type: 'UNDO' })}
+            disabled={undoCount === 0}
+            title="Undo the last tagging change (Ctrl+Z)"
+            className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium transition disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Undo{undoCount > 0 ? ` (${undoCount})` : ''}</span>
           </button>
 
           {consentedList && (

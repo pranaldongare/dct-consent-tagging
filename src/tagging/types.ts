@@ -64,6 +64,22 @@ export interface TaggingWorkspaceState {
   typeFilter: TaggingFilterType;
   assetSearchQuery: string;
   personSearchQuery: string;
+  /** R-50: tagging changes that can be undone, newest last */
+  undoStack?: UndoEntry[];
+}
+
+/** R-50: the tag fields of the assets one change touched, as they were before it. */
+export interface UndoEntry {
+  action: string;
+  before: UndoAssetSnapshot[];
+}
+
+export interface UndoAssetSnapshot {
+  assetId: string;
+  personIds: string[];
+  bystanderCount: number;
+  noPerson: boolean;
+  externalReviewConfirmed: boolean;
 }
 
 export interface AssetStatusInfo {

@@ -9,6 +9,7 @@ import type {
   TaggingFilterStatus,
   TaggingFilterType,
   TaggingWorkspaceState,
+  UndoAssetSnapshot,
 } from './types';
 
 export const MIN_BYSTANDER_COUNT = 0;
@@ -71,7 +72,8 @@ export type TaggingAction =
   | { type: 'SET_TYPE_FILTER'; filter: TaggingFilterType }
   | { type: 'SET_ASSET_SEARCH_QUERY'; query: string }
   | { type: 'SET_PERSON_SEARCH_QUERY'; query: string }
-  | { type: 'CLEAR_FILTERS' };
+  | { type: 'CLEAR_FILTERS' }
+  | { type: 'UNDO' };
 
 function createInitialAssetTagState(
   asset: IngestedAsset,
@@ -184,7 +186,103 @@ function buildReconciledAssets(
   });
 }
 
+/** R-50: how many changes can be undone */
+export const UNDO_LIMIT = 50;
+
+/** Changes to tags that Undo can take back. */
+const UNDOABLE_ACTIONS: ReadonlySet<TaggingAction['type']> = new Set<TaggingAction['type']>([
+  'ADD_PERSON_TAG',
+  'REMOVE_PERSON_TAG',
+  'RESET_INELIGIBLE_TAGS',
+  'SET_BYSTANDER_COUNT',
+  'INCREMENT_BYSTANDER',
+  'DECREMENT_BYSTANDER',
+  'TOGGLE_NO_PERSON',
+  'CONFIRM_EXTERNAL_REVIEW',
+]);
+
+/** Events after which earlier changes must not be taken back: files changed, saved, removed. */
+function clearsUndo(action: TaggingAction): boolean {
+  switch (action.type) {
+    case 'SYNC_ASSETS':
+      return Boolean(action.resetTags || action.progress);
+    case 'APPLY_ASSET_REDACTION':
+    case 'MARK_ASSETS_DELETED':
+    case 'MARK_ASSETS_HELD_FROM_SAVE':
+    case 'MARK_FILES_CHANGED_ON_DISK':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function snapshotOf(asset: AssetTagState): UndoAssetSnapshot {
+  return {
+    assetId: asset.assetId,
+    personIds: [...asset.personIds],
+    bystanderCount: asset.bystanderCount,
+    noPerson: asset.noPerson,
+    externalReviewConfirmed: asset.externalReviewConfirmed,
+  };
+}
+
+function undoLast(state: TaggingWorkspaceState): TaggingWorkspaceState {
+  const stack = state.undoStack ?? [];
+  const entry = stack[stack.length - 1];
+  if (!entry) return state;
+  const byId = new Map(entry.before.map((snapshot) => [snapshot.assetId, snapshot]));
+  const assets = state.assets.map((asset) => {
+    const snapshot = byId.get(asset.assetId);
+    // An asset since deleted, missing or held is left alone (R-05, R-34)
+    if (
+      !snapshot ||
+      asset.state === 'deleted' ||
+      asset.presenceStatus === 'missing' ||
+      asset.isHeldFromSave
+    ) {
+      return asset;
+    }
+    return {
+      ...asset,
+      personIds: [...snapshot.personIds],
+      bystanderCount: snapshot.bystanderCount,
+      noPerson: snapshot.noPerson,
+      externalReviewConfirmed: snapshot.externalReviewConfirmed,
+    };
+  });
+  const firstId = entry.before[0]?.assetId;
+  return {
+    ...state,
+    assets,
+    activeAssetId:
+      entry.before.length === 1 && firstId ? firstId : state.activeAssetId,
+    undoStack: stack.slice(0, -1),
+  };
+}
+
+/** The tagging reducer, with Undo (R-50) around the changes it makes. */
 export function taggingReducer(
+  state: TaggingWorkspaceState,
+  action: TaggingAction
+): TaggingWorkspaceState {
+  if (action.type === 'UNDO') return undoLast(state);
+  const next = applyTaggingAction(state, action);
+  if (clearsUndo(action)) {
+    return next.undoStack?.length ? { ...next, undoStack: [] } : next;
+  }
+  if (next === state || !UNDOABLE_ACTIONS.has(action.type)) return next;
+  const before = new Map(state.assets.map((asset) => [asset.assetId, asset]));
+  const changed: UndoAssetSnapshot[] = [];
+  for (const asset of next.assets) {
+    const previous = before.get(asset.assetId);
+    if (previous && previous !== asset) changed.push(snapshotOf(previous));
+  }
+  if (changed.length === 0) return next;
+  const stack = [...(state.undoStack ?? []), { action: action.type, before: changed }];
+  return { ...next, undoStack: stack.slice(-UNDO_LIMIT) };
+}
+
+function applyTaggingAction(
   state: TaggingWorkspaceState,
   action: TaggingAction
 ): TaggingWorkspaceState {
@@ -642,5 +740,9 @@ export function taggingReducer(
         typeFilter: 'all',
         assetSearchQuery: '',
       };
+
+    case 'UNDO':
+      // Handled by taggingReducer
+      return state;
   }
 }

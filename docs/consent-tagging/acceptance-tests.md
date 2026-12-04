@@ -1,6 +1,6 @@
 # Acceptance tests
 
-Twenty-three tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
+Twenty-four tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
 `examples/sample-collection/` into a temporary folder; Playwright grants folder access through
 a test hook. Synthetic data only.
 
@@ -29,5 +29,6 @@ a test hook. Synthetic data only.
 | T-21 | One writer per folder | With another tab holding the sample folder, opening it shows *already open in another DCT tab* and Start tagging is disabled until *Continue in this tab*; after a tag is auto-saved, replacing `.dct-progress.json` from outside and tagging again shows the *changed outside this window* banner and leaves the outside copy untouched; the saver resumes only after the folder is opened again | R-47 |
 | T-22 | Capture time zone | A synthetic JPEG with EXIF `2026:11:04 11:32:11` reads as `2026-11-04T06:02:11Z` in the default `Asia/Kolkata`; choosing `UTC` on the Start screen changes it to `2026-11-04T11:32:11Z`, and the progress file then holds `capture_timezone: "UTC"` and that time; a folder whose progress file says `Europe/London` opens with that zone selected | R-03, R-48 |
 | T-23 | One wearer per sensor | On a synthetic `SEN-0101.csv`, selecting Person 001 disables Select for everyone else and no bystander stepper is shown, `b` adds none; resuming progress where the sensor has two people and one bystander shows the sensor warning with the stepper's + disabled and − enabled | R-49 |
+| T-24 | Undo | Selecting Person 001 then Person 002 on IMG-0001.png shows *Undo (2)*; Undo removes Person 002, Ctrl+Z removes Person 001 and disables Undo; Undo shows the asset it changed; marking assets held, deleting, redacting or opening a folder empties the history; a held asset keeps its bystander under Undo | R-34, R-50 |
 
 `python -m unittest tools/test_validate_export.py` (20 tests) keeps passing throughout.

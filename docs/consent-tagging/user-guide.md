@@ -82,6 +82,7 @@ Progress is written atomically to `.dct-progress.json` (identifiers only) within
 | Inside search box | `Escape` | Clear search query, then blur search box |
 | Bystanders | `b` | Increment bystander count by 1 (up to 20) |
 | Empty asset | `n` | Toggle **No person in this asset** |
+| Undo | `Ctrl+Z` / `Cmd+Z` | Undo the last tagging change (also the **Undo** button in the top bar; up to 50 changes, cleared after a save holds assets, a redaction, a deletion or opening another folder) |
 | Pane splitters | `←` / `→` / `Home` / `End` | Resize left or right pane via keyboard when separator is focused |
 
 ---
