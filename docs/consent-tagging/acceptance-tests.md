@@ -1,6 +1,6 @@
 # Acceptance tests
 
-Seventeen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
+Eighteen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
 `examples/sample-collection/` into a temporary folder; Playwright grants folder access through
 a test hook. Synthetic data only.
 
@@ -23,5 +23,6 @@ a test hook. Synthetic data only.
 | T-15 | Viewers by type | `VID-0005.mp4` plays and is not done until played to the end (or "reviewed outside the app" is confirmed and recorded); `AUD-0006.wav` likewise, and the panel heading reads "heard in this recording"; `SNS-0007.csv` shows its first lines; `DOC-0008.pdf` opens in the PDF viewer; a renamed `.mkv` and a `.heic` image show the no-preview fallback and can still be tagged | R-39–R-41 |
 | T-16 | Files are never touched | After a full tag-and-save run, every asset's SHA-256, size and last-modified time are unchanged; the only new files in the folder are the sheet and `.dct-progress.json`; a generated 4 GB video hashes in the background with the workspace responsive | R-04, R-38 |
 | T-17 | Withdrawn participant | After tagging Synthetic Person 001 on IMG-0001.png (with 002) and IMG-0002.png (alone), loading the sample list without 001's row shows a banner counting 2 assets, a *Not on current list* chip with no ✕ and both assets not done; cancelling a reset changes nothing; confirming the reset on IMG-0001.png keeps 002 and sets the bystander count to 1; *Reset all…* then leaves IMG-0002.png *bystander only — delete this file* | R-42 |
+| T-18 | Older list refused | With a progress file recording `list_generated_at` 2026-11-03, the sample list (2026-11-01) is refused with `STALE_LIST` and a copy dated 2026-11-03 loads; loading the sample list after the newer one in the same session is refused while the newer list stays in use; opening that folder after loading the sample list refuses the list | R-43 |
 
 `python -m unittest tools/test_validate_export.py` (20 tests) keeps passing throughout.

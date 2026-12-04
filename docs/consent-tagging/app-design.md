@@ -47,7 +47,10 @@ Three steps on one page, each unlocking the next:
    them before starting.
 2. **Load consented list** — file picker (the list usually sits outside the folder). Shows
    project name, people, how many are not selectable (minors, expired), and `list_valid_until`.
-   Applies L01–L04; a failing list is refused whole.
+   Applies L01–L04; a failing list is refused whole. A list whose `list_generated_at` is older
+   than the newest list already used for the collection (the progress file's, or the list loaded
+   earlier in the session) is refused too (`STALE_LIST`, R-43): an older list can still hold people
+   who have since withdrawn. The same list loaded again is accepted.
 3. **Collection name** — prefilled with the folder name, editable; becomes `collection_ref`.
 
 If the folder already holds a progress file (§4), the app offers **Resume** instead of a fresh

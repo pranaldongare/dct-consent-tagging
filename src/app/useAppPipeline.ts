@@ -15,6 +15,7 @@ import {
   ListValidationError,
   loadConsentedList,
   evaluateSelectability,
+  checkListNotOlder,
 } from '../list';
 import type { AppPipeline } from '../ui/types';
 
@@ -58,6 +59,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
   const hashManagerRef = useRef<HashManager | null>(null);
   const detectedProgressRef = useRef<ProgressDocument | null>(null);
   const consentedListRef = useRef<ConsentedListResult | null>(null);
+  const loadedListFileNameRef = useRef<string | null>(null);
   const assetsRef = useRef<IngestedAsset[]>([]);
   const pendingHashesRef = useRef<Record<string, string>>({});
   const hashFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -138,6 +140,10 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
 
         // Enforce R-09 if a consented list was loaded BEFORE this folder was opened
         const currentList = consentedListRef.current;
+        const staleListError =
+          currentList && loadedProgress && currentList.projectId === loadedProgress.project_id
+            ? checkListNotOlder(currentList.listGeneratedAt, loadedProgress.list_generated_at)
+            : null;
         if (currentList && loadedProgress && currentList.projectId !== loadedProgress.project_id) {
           setConsentedList(null);
           setListErrors([
@@ -146,6 +152,10 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
               message: `This collection was tagged under project ${loadedProgress.project_id}; cannot use a list for ${currentList.projectId}`,
             },
           ]);
+        } else if (staleListError) {
+          // R-43: the loaded list is older than the one this collection was last tagged with
+          setConsentedList(null);
+          setListErrors([staleListError]);
         } else if (currentList) {
           // Synchronize participant selectability against collection capture time
           const fallbackProgTime = loadedProgress
@@ -295,9 +305,22 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     const result = loadConsentedList(csvText, {
       referenceTime: refTime,
       expectedProjectId: progress?.project_id,
+      minimumGeneratedAt: progress?.list_generated_at,
     });
 
-    if (result.success) {
+    // R-43: also refuse a list older than the one already loaded in this session for the project
+    const previousList = consentedListRef.current;
+    const sessionStaleError =
+      result.success && previousList && previousList.projectId === result.data.projectId
+        ? checkListNotOlder(result.data.listGeneratedAt, previousList.listGeneratedAt)
+        : null;
+
+    if (sessionStaleError) {
+      // Keep the newer list that is already loaded; only report why this one was refused
+      setListErrors([sessionStaleError]);
+      setListFileName(loadedListFileNameRef.current);
+    } else if (result.success) {
+      loadedListFileNameRef.current = fileName ?? null;
       setConsentedList(result.data);
       setListErrors([]);
     } else {
@@ -413,7 +436,8 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         hasAssetsOrProgress &&
         !folderScanning &&
         consentedList !== null &&
-        listErrors.length === 0
+        // A refused older list (R-43) leaves the newer loaded list usable
+        listErrors.every((error) => error.code === 'STALE_LIST')
     );
   }, [
     directoryHandle,
@@ -421,7 +445,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     detectedProgress,
     folderScanning,
     consentedList,
-    listErrors.length,
+    listErrors,
   ]);
 
   return {

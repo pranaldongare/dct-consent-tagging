@@ -34,6 +34,7 @@ Open Chrome or Edge to `http://localhost:4173`.
 2. **Load consented list**: Click **Load consented list** and choose the project's `consented_list_*.csv` file (usually kept outside the collection folder).
    - The app validates rules `L01–L04`; invalid files are refused whole with the rule code.
    - When resuming a folder that already has `.dct-progress.json`, lists for a different `project_id` are refused (`RESUME_MISMATCH`).
+   - A list older than the newest one already used for this collection is refused (`STALE_LIST`): an older list can still contain people who have since withdrawn. Always load the latest list from CMP.
    - Minors (`is_minor = true`) and participants whose consent had already expired are clearly badged and cannot be selected.
 3. **Confirm collection name & proceed**: Review the editable **Collection Reference** (`collection_ref`, prefilled from the folder name), then click **Start tagging** (or **Resume collection** if `.dct-progress.json` was detected).
 
