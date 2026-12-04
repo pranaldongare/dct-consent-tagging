@@ -1,5 +1,67 @@
 # Session Log
 
+## 2026-12-04 — Stability and workflow features (R-43–R-52, T-18–T-26)
+
+### What Changed
+One commit per item, in this order:
+- **R-43 (T-18)**: a consented list older than the newest one already used (the progress file's
+  `list_generated_at`, or the list loaded earlier in the session) is refused whole (`STALE_LIST`).
+- **R-42 extended**: the tag flag and reset now also cover people marked as minors and consents
+  that expired before the capture time, not only people missing from the list.
+- **R-44, R-45 (T-19)**: before each write, a valid progress file is backed up to
+  `.dct-progress.bak.json`. A damaged progress file pauses tagging until the agent restores the
+  backup, rebuilds from the saved sheets or starts fresh, and is kept as
+  `.dct-progress.damaged-<UTC>.json`. A folder with sheets but no progress file can rebuild from
+  them.
+- **R-46 (T-20)**: Save sheet checks every file going into the sheet again on disk (re-hashing
+  when size or modified time changed); a changed or missing file blocks the save and is flagged.
+- **R-47 (T-21)**: other DCT tabs are asked over a BroadcastChannel whether they have the folder
+  open, and tagging waits until the agent continues here. The progress saver stops, with a
+  banner, if the file was changed by another window or program.
+- **R-48 (T-22)**: the capture time zone is chosen on the Start screen, saved in the progress
+  file as `capture_timezone`, and re-reads EXIF times when changed.
+- **R-49 (T-23)**: a sensor recording takes one wearer and no bystanders; existing extra tags show
+  a warning and can only be taken away.
+- **R-50 (T-24)**: Undo (button, Ctrl+Z) for tagging changes, up to 50, cleared by holds,
+  redactions, deletions, files changed on disk and a new folder.
+- **R-51 (T-25)**: *Select several* plus *Add tags of … to selected*, and *Copy tags from previous*
+  (`c`). Copying only adds and checks each person against the target's capture time.
+- **R-52 (T-26)**: *Save done assets only (N)* writes a batch sheet of the done assets; the full
+  Save sheet still needs every asset done.
+- **Fix**: a collection_ref typed while the folder is being read is no longer merged with the
+  folder name. Hash completion now merges hashes into the current assets instead of replacing
+  them.
+- **Tests**: the unit test kit (`tests/unit/helpers/dctTestKit.ts`) now stubs `URL` with a real
+  constructor, so background hashing runs in App-level unit tests. It also gained `MemoryFolder`
+  and `makeExifJpeg` (a synthetic EXIF JPEG).
+- **Docs**: R-43–R-52 in use-cases.md (R-03 and R-38 reworded), T-18–T-26 in acceptance-tests.md
+  (T-16 now allows the backup file), app-design.md, user-guide.md, README requirement range.
+  The data contract, the validator and the golden cases are unchanged.
+
+### Tests Passing
+- `npx tsc --noEmit`, `npm run lint`: pass.
+- `npm test`: **405/405 pass across 38 files**.
+- `python -m unittest tools/test_validate_export.py`: **20/20 pass**.
+- `tools/validate_export.py` on a batch sheet saved by the app from the sample images:
+  `VALID: 2 rows, 2 assets, 0 errors, 0 warnings`. T-08 (full sample sheet) passes, including
+  its `validate_export.py` check.
+- Playwright, Chromium only, through a temporary config pointing at `/opt/pw-browsers/chromium`
+  (the pinned headless shell is not installed in this container): 35 passed, 1 skipped.
+  - **T-15** fails on a baseline checkout too: Chromium's built-in PDF viewer extension makes
+    `chrome://` and `chrome-extension://` requests that the zero-network assertion counts.
+  - **T-13b** timed out once waiting for the file chooser while the 4 GB test ran beside it, then
+    passed twice alone and once with its whole spec (5/5, including all axe checks).
+  - Firefox projects not run.
+
+### Deferred
+- T-15 needs its network filter to ignore `chrome://` and `chrome-extension://` URLs; not changed
+  here because it is not caused by this work.
+
+### Questions Added
+- **Q-01** in `open-questions.md` (new file): how batch sheets read against "one file per
+  collection". The app follows §2's rule that a later export replaces an asset's earlier rows.
+  The contract is not changed.
+
 ## 2026-12-03 — Flag and reset participants no longer on a fresh consented list (R-42, T-17)
 
 ### What Changed
