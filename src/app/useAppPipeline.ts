@@ -147,6 +147,8 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
 
       setDirectoryHandle(handle);
       setFolderName(handle.name);
+      // Default collection_ref straight away, so a name typed while the folder is read is kept
+      setCollectionRef((prev) => prev || handle.name);
       setFolderScanning(true);
       setFolderWarnings([]);
       setDetectedProgress(null);
@@ -158,14 +160,10 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
       setAssetHashes({});
 
       try {
-        const [progressRead, openElsewhere]: [
-          Awaited<ReturnType<typeof readProgressFile>>,
-          boolean,
-        ] = await Promise.all([
-          readProgressFile(handle),
-          folderPresenceRef.current?.isOpenElsewhere(handle) ?? Promise.resolve(false),
-        ]);
-        setFolderOpenElsewhere(openElsewhere);
+        // R-47: asked of the other tabs while the folder is read
+        const openElsewhereCheck =
+          folderPresenceRef.current?.isOpenElsewhere(handle) ?? Promise.resolve(false);
+        const progressRead = await readProgressFile(handle);
         // R-48: a collection keeps the time zone it was tagged with
         const savedTimezone = progressRead.document?.capture_timezone;
         const timezone =
@@ -176,6 +174,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         setCaptureTimezoneState(timezone);
         captureTimezoneRef.current = timezone;
         const scanResult: FolderScanResult = await scanFolder(handle, { timezone });
+        setFolderOpenElsewhere(await openElsewhereCheck);
 
         const loadedProgress = progressRead.document;
         setAssets(scanResult.assets);
