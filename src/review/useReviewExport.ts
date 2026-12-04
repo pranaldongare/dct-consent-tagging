@@ -146,6 +146,26 @@ export function useReviewExport({
     () => assets.filter((asset) => !isAssetDone(asset, personEligibility)),
     [assets, personEligibility]
   );
+  // R-52: a batch sheet holds only the assets that are done (active ones; deletions go through
+  // Corrections)
+  const doneAssets = useMemo(
+    () =>
+      assets.filter(
+        (asset) => asset.state === 'active' && isAssetDone(asset, personEligibility)
+      ),
+    [assets, personEligibility]
+  );
+  const doneSheet = useMemo(
+    () => buildExportSheet(doneAssets, consentedList, collectionRef),
+    [doneAssets, consentedList, collectionRef]
+  );
+  const doneReport = useMemo(
+    () =>
+      doneAssets.length > 0
+        ? validateExportWithConsentedList(consentedList, doneSheet.csvText, new Date())
+        : null,
+    [consentedList, doneAssets.length, doneSheet.csvText]
+  );
   const readinessErrors = useMemo(
     () =>
       notDoneAssets
@@ -204,6 +224,11 @@ export function useReviewExport({
     ]
   );
   const currentSignature = useMemo(() => contentSignature(sheet.rows), [sheet.rows]);
+  const doneSignature = useMemo(() => contentSignature(doneSheet.rows), [doneSheet.rows]);
+  const lastSavedIsCurrent =
+    lastSaved !== null &&
+    (lastSavedSignatureRef.current === currentSignature ||
+      lastSavedSignatureRef.current === doneSignature);
   const canSave =
     report.errors.length === 0 &&
     notDoneAssets.length === 0 &&
@@ -211,15 +236,27 @@ export function useReviewExport({
     sheet.missingHashAssets.length === 0 &&
     collectionRef.trim().length > 0 &&
     !isSaving;
+  const canSaveDone =
+    notDoneAssets.length > 0 &&
+    doneAssets.length > 0 &&
+    doneReport !== null &&
+    doneReport.errors.length === 0 &&
+    doneSheet.missingHashAssets.length === 0 &&
+    collectionRef.trim().length > 0 &&
+    !isSaving;
   const canDownload =
-    (lastSaved !== null && lastSavedSignatureRef.current === currentSignature) ||
+    lastSavedIsCurrent ||
     (report.valid &&
       notDoneAssets.length === 0 &&
       hashingCompleted &&
       sheet.missingHashAssets.length === 0 &&
       collectionRef.trim().length > 0);
 
-  const saveSheet = useCallback(async (): Promise<SaveSheetResult> => {
+  const saveSheet = useCallback(async (options?: { doneOnly?: boolean }): Promise<SaveSheetResult> => {
+    const doneOnly = options?.doneOnly === true;
+    const sourceAssets = doneOnly
+      ? assets.filter((asset) => asset.state === 'active' && isAssetDone(asset, personEligibility))
+      : assets;
     if (isSaving) {
       return {
         saved: false,
@@ -250,7 +287,7 @@ export function useReviewExport({
     }
 
     const freshSheet = buildExportSheet(
-      assets,
+      sourceAssets,
       consentedList,
       collectionRef,
       new Date(),
@@ -264,8 +301,8 @@ export function useReviewExport({
     );
     if (
       validation.errors.length > 0 ||
-      notDoneAssets.length > 0 ||
-      !hashingCompleted ||
+      (doneOnly ? sourceAssets.length === 0 : notDoneAssets.length > 0) ||
+      (!doneOnly && !hashingCompleted) ||
       freshSheet.missingHashAssets.length > 0 ||
       !collectionRef.trim()
     ) {
@@ -287,7 +324,7 @@ export function useReviewExport({
       const byId = new Map(ingestedAssets.map((asset) => [asset.assetId, asset]));
       const sheetAssetIds = new Set(freshSheet.rows.map((row) => row.asset_id));
       const recheck = await recheckAssetFiles(
-        assets.filter((asset) => sheetAssetIds.has(asset.assetId)),
+        sourceAssets.filter((asset) => sheetAssetIds.has(asset.assetId)),
         byId,
         recheckHasher
       );
@@ -382,12 +419,13 @@ export function useReviewExport({
     isSaving,
     notDoneAssets.length,
     onFilesChangedOnDisk,
+    personEligibility,
     recheckHasher,
     recordSave,
   ]);
 
   const downloadCopy = useCallback((): boolean => {
-    if (lastSaved && lastSavedSignatureRef.current === currentSignature) {
+    if (lastSaved && lastSavedIsCurrent) {
       triggerCsvDownload(lastSaved.fileName, lastSaved.csvText);
       return true;
     }
@@ -412,9 +450,9 @@ export function useReviewExport({
     assets,
     collectionRef,
     consentedList,
-    currentSignature,
     hashingCompleted,
     lastSaved,
+    lastSavedIsCurrent,
     notDoneAssets.length,
   ]);
 
@@ -424,6 +462,8 @@ export function useReviewExport({
     warnings,
     metrics,
     canSave,
+    canSaveDone,
+    doneAssetCount: doneAssets.length,
     canDownload,
     filenameWarnings,
     saveSheet,

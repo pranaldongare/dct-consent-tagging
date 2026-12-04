@@ -1,6 +1,6 @@
 # Acceptance tests
 
-Twenty-five tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
+Twenty-six tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
 `examples/sample-collection/` into a temporary folder; Playwright grants folder access through
 a test hook. Synthetic data only.
 
@@ -31,5 +31,6 @@ a test hook. Synthetic data only.
 | T-23 | One wearer per sensor | On a synthetic `SEN-0101.csv`, selecting Person 001 disables Select for everyone else and no bystander stepper is shown, `b` adds none; resuming progress where the sensor has two people and one bystander shows the sensor warning with the stepper's + disabled and − enabled | R-49 |
 | T-24 | Undo | Selecting Person 001 then Person 002 on IMG-0001.png shows *Undo (2)*; Undo removes Person 002, Ctrl+Z removes Person 001 and disables Undo; Undo shows the asset it changed; marking assets held, deleting, redacting or opening a folder empties the history; a held asset keeps its bystander under Undo | R-34, R-50 |
 | T-25 | Copying tags | With Persons 001 and 002 on IMG-0001.png, selecting IMG-0003 and IMG-0004 and adding the open asset's tags tags both; `c` on IMG-0002.png adds IMG-0001.png's tags; a person whose consent expired before a target's capture time, a full sensor, a deleted asset and *No person* onto a tagged asset are each skipped and counted; bystander counts only rise; one Undo removes the whole copy | R-10–R-12, R-49, R-50, R-51 |
+| T-26 | Batch sheets | With IMG-0001.png tagged with Person 001 and IMG-0002.png *No person* and two images not done, Save sheet is disabled and *Save done assets only (2)* writes a sheet with only those two assets that validates; after the rest are done, Save sheet writes a second sheet with all four, the same `collection_ref` and a new `export_id`, and the progress file lists both saves | R-52 |
 
 `python -m unittest tools/test_validate_export.py` (20 tests) keeps passing throughout.

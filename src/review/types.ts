@@ -57,7 +57,11 @@ export interface ReviewCandidate {
   canSave: boolean;
   canDownload: boolean;
   filenameWarnings: FilenamePiiWarning[];
-  saveSheet: () => Promise<SaveSheetResult>;
+  /** R-52: with doneOnly, a batch sheet of the assets that are done */
+  saveSheet: (options?: { doneOnly?: boolean }) => Promise<SaveSheetResult>;
+  /** R-52: a batch sheet can be saved now (some assets done, some not) */
+  canSaveDone: boolean;
+  doneAssetCount: number;
   downloadCopy: () => boolean;
   isSaving: boolean;
   saveError: string | null;

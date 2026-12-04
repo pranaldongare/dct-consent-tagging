@@ -145,6 +145,19 @@ export const ReviewScreen: React.FC<ReviewScreenProps> = ({
           {review.isSaving ? <Save className="h-4 w-4 animate-pulse" /> : <FileCheck2 className="h-4 w-4" />}
           Save sheet
         </button>
+        {/* R-52: save the assets that are done now; the rest go in a later sheet */}
+        {review.canSaveDone && (
+          <button
+            type="button"
+            data-testid="save-done-sheet-btn"
+            onClick={() => void review.saveSheet({ doneOnly: true })}
+            title="A later sheet carries the rest; an asset in a later sheet replaces its earlier rows"
+            className="inline-flex items-center gap-2 rounded border border-sky-700 bg-white px-4 py-2 font-medium text-sky-800 hover:bg-sky-50"
+          >
+            <FileCheck2 className="h-4 w-4" />
+            Save done assets only ({review.doneAssetCount})
+          </button>
+        )}
         <button
           type="button"
           data-testid="download-sheet-btn"

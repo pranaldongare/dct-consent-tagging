@@ -115,6 +115,9 @@ this screen.
   Each save gets a new `export_id`. Before writing, the files going into the sheet are checked
   on disk again (R-46): any whose size or modified time changed is hashed again, and a changed
   hash or a missing file blocks the save and flags the asset in the workspace.
+- While some assets are not done, **Save done assets only (N)** writes a batch sheet of the
+  done assets (R-52): same `collection_ref`, new `export_id`, every row of each asset in it, so a
+  later sheet replaces them. See open-questions.md Q-01.
 - A second button, **Download a copy**, offers the same file through the browser's download,
   for browsers or folders where writing fails.
 
