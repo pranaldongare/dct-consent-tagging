@@ -94,7 +94,7 @@ Progress is written atomically to `.dct-progress.json` (identifiers only) within
    - `[W02]` Assets containing bystanders (these will be **held** on import until redacted or deleted).
    - `[CAPTURE_TIME]` Assets whose capture timestamp came from the file's last-modified date.
    - `[FILENAME_PII]` Asset filenames or subfolder paths matching a participant's name.
-4. Click **Save sheet** once all hashes finish and **0 errors** remain. The app writes `asset_export_<collection_ref>_<YYYYMMDDTHHMMSSZ>.csv` into the collection folder and records the save in `.dct-progress.json`. Use **Download a copy** to download an identical CSV copy if needed.
+4. Click **Save sheet** once all hashes finish and **0 errors** remain. The app writes `asset_export_<collection_ref>_<YYYYMMDDTHHMMSSZ>.csv` into the collection folder and records the save in `.dct-progress.json`. Use **Download a copy** to download an identical CSV copy if needed. Before writing, the app checks each file again: if one was edited or removed since you tagged it, the save stops, names the file, and flags it *changed — check tags* or *missing* in the workspace. Check its tags (or restore the file) and save again.
 
 Optional CLI verification on the saved folder:
 

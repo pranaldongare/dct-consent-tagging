@@ -1,6 +1,6 @@
 # Acceptance tests
 
-Nineteen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
+Twenty tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
 `examples/sample-collection/` into a temporary folder; Playwright grants folder access through
 a test hook. Synthetic data only.
 
@@ -25,5 +25,6 @@ a test hook. Synthetic data only.
 | T-17 | Tag no longer eligible | After tagging Synthetic Person 001 on IMG-0001.png (with 002) and IMG-0002.png (alone), loading the sample list without 001's row shows a banner counting 2 assets, a *Not on current list* chip with no ✕ and both assets not done; cancelling a reset changes nothing; confirming the reset on IMG-0001.png keeps 002 and sets the bystander count to 1; *Reset all…* then leaves IMG-0002.png *bystander only — delete this file* and a list marking 001 a minor flags the chip *Minor — not eligible* with the same reset | R-42 |
 | T-18 | Older list refused | With a progress file recording `list_generated_at` 2026-11-03, the sample list (2026-11-01) is refused with `STALE_LIST` and a copy dated 2026-11-03 loads; loading the sample list after the newer one in the same session is refused while the newer list stays in use; opening that folder after loading the sample list refuses the list | R-43 |
 | T-19 | Progress recovery | A valid progress file is backed up before it is rewritten and a damaged one never replaces the backup; opening a folder with a damaged progress file blocks tagging until a choice is made, keeps it as `.dct-progress.damaged-<UTC>.json`, and *Restore from backup* restores the tags; a folder with the sample sheet and no progress file offers *Rebuild*, which restores the sample sheet's tags; the sample sheet plus the correction sheet rebuild IMG-0002.png from the correction | R-44, R-45 |
+| T-20 | Files re-checked before save | With the four sample images tagged and Review showing no errors, replacing IMG-0003.png's bytes blocks Save with the asset named and flagged *changed — check tags*; after the tags are confirmed the sheet saves with the new hash; rewriting IMG-0002.png with the same bytes saves; removing IMG-0004.png blocks Save and flags it *missing* | R-46 |
 
 `python -m unittest tools/test_validate_export.py` (20 tests) keeps passing throughout.

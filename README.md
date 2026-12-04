@@ -270,7 +270,7 @@ dct-app/
     ├── overview.md                        # Problem statement, roles & lifecycle overview
     ├── app-design.md                      # Screen specs, state model, stack & security architecture
     ├── data-contract.md                   # Formal CSV schemas, UUID/UTC rules & validation codes
-    ├── use-cases.md                       # Formal use cases UC-01 through UC-08 & requirements R-01–R-45
+    ├── use-cases.md                       # Formal use cases UC-01 through UC-08 & requirements R-01–R-46
     ├── acceptance-tests.md                # End-to-end acceptance criteria T-01 through T-16
     ├── data-handling.md                   # Privacy & local collection machine handling procedures
     ├── implementation-plan.md             # 5-increment delivery roadmap
@@ -321,7 +321,7 @@ See [`docs/consent-tagging/data-contract.md`](docs/consent-tagging/data-contract
   - [`docs/consent-tagging/overview.md`](docs/consent-tagging/overview.md) — purpose and workflow
   - [`docs/consent-tagging/app-design.md`](docs/consent-tagging/app-design.md) — screens, state, stack, and security model
   - [`docs/consent-tagging/data-contract.md`](docs/consent-tagging/data-contract.md) — CSV schemas and validation rules
-  - [`docs/consent-tagging/use-cases.md`](docs/consent-tagging/use-cases.md) — `UC-01`–`UC-08` and requirements `R-01`–`R-45`
+  - [`docs/consent-tagging/use-cases.md`](docs/consent-tagging/use-cases.md) — `UC-01`–`UC-08` and requirements `R-01`–`R-46`
   - [`docs/consent-tagging/acceptance-tests.md`](docs/consent-tagging/acceptance-tests.md) — `T-01`–`T-16` acceptance matrix
   - [`docs/consent-tagging/data-handling.md`](docs/consent-tagging/data-handling.md) — local privacy handling procedures
 - **Delivery History & Agent Rules**:

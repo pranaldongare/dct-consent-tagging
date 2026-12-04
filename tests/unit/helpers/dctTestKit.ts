@@ -85,10 +85,13 @@ export function stubBrowserGlobals(now = '2026-11-05T12:00:00Z') {
   ensureBlobArrayBuffer();
   vi.setSystemTime(new Date(now));
   vi.stubGlobal('Worker', MockHashWorker);
-  vi.stubGlobal('URL', {
-    createObjectURL: vi.fn(() => 'blob:mock-object-url'),
-    revokeObjectURL: vi.fn(),
-  });
+  // A real URL constructor (the hash worker is created with `new URL(...)`) with mocked blob URLs
+  const RealURL = globalThis.URL;
+  class MockURL extends RealURL {
+    static createObjectURL = vi.fn(() => 'blob:mock-object-url');
+    static revokeObjectURL = vi.fn();
+  }
+  vi.stubGlobal('URL', MockURL);
 }
 
 interface StoredFile {

@@ -112,7 +112,9 @@ this screen.
 - Shows counts by type: assets, rows, people tagged, assets held for bystanders, not-done assets.
 - **Save sheet** is enabled only when there are no errors and every asset is done. It writes
   `asset_export_<collection_ref>_<YYYYMMDDTHHMMSSZ>.csv` into the folder and shows the path.
-  Each save gets a new `export_id`.
+  Each save gets a new `export_id`. Before writing, the files going into the sheet are checked
+  on disk again (R-46): any whose size or modified time changed is hashed again, and a changed
+  hash or a missing file blocks the save and flags the asset in the workspace.
 - A second button, **Download a copy**, offers the same file through the browser's download,
   for browsers or folders where writing fails.
 

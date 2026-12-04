@@ -32,6 +32,17 @@ export interface IneligibleTagReset {
   personIds: string[];
 }
 
+/** R-46: a file found changed or gone when re-checked before a save. */
+export type FileOnDiskChange =
+  | { assetId: string; kind: 'missing' }
+  | {
+      assetId: string;
+      kind: 'changed';
+      sha256: string;
+      sizeBytes: number;
+      previousSha256: string | null;
+    };
+
 export type TaggingAction =
   | {
       type: 'SYNC_ASSETS';
@@ -44,6 +55,7 @@ export type TaggingAction =
   | { type: 'ADD_PERSON_TAG'; assetId: string; personId: string; isSelectable?: boolean }
   | { type: 'REMOVE_PERSON_TAG'; assetId: string; personId: string }
   | { type: 'RESET_INELIGIBLE_TAGS'; resets: IneligibleTagReset[] }
+  | { type: 'MARK_FILES_CHANGED_ON_DISK'; changes: FileOnDiskChange[] }
   | { type: 'SET_BYSTANDER_COUNT'; assetId: string; count: number }
   | { type: 'INCREMENT_BYSTANDER'; assetId: string }
   | { type: 'DECREMENT_BYSTANDER'; assetId: string }
@@ -344,6 +356,29 @@ export function taggingReducer(
         };
       });
       return nextAssets === state.assets ? state : { ...state, assets: nextAssets };
+    }
+
+    case 'MARK_FILES_CHANGED_ON_DISK': {
+      // R-46: found by the check before saving a sheet
+      const byId = new Map(action.changes.map((change) => [change.assetId, change]));
+      let changed = false;
+      const nextAssets = state.assets.map((asset) => {
+        const change = byId.get(asset.assetId);
+        if (!change || asset.state === 'deleted') return asset;
+        changed = true;
+        if (change.kind === 'missing') {
+          return { ...asset, presenceStatus: 'missing' as const };
+        }
+        return {
+          ...asset,
+          sha256: change.sha256,
+          sizeBytes: change.sizeBytes,
+          presenceStatus: 'changed' as const,
+          // The hash the tags were made against, so that SYNC_ASSETS keeps the flag
+          progressSha256: asset.progressSha256 ?? change.previousSha256,
+        };
+      });
+      return changed ? { ...state, assets: nextAssets } : state;
     }
 
     case 'RESET_INELIGIBLE_TAGS': {
