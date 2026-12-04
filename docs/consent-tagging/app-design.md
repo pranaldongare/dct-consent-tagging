@@ -221,6 +221,16 @@ On resume, the app re-lists the folder: assets that vanished are flagged *missin
 silently dropped); new files appear as *untagged*; an asset whose hash changed since its last
 save is flagged *changed — check tags*.
 
+**Backup and recovery (R-44, R-45).** Before each write, the current progress file is copied to
+`.dct-progress.bak.json`, but only if it is a valid progress document, so a damaged file never
+replaces a good backup. If the folder's progress file cannot be read, the Start screen pauses
+tagging and offers *Restore from backup*, *Rebuild from N saved sheets* and *Start fresh*; the
+damaged file is first kept as `.dct-progress.damaged-<YYYYMMDDTHHMMSSZ>.json`. If there is no
+progress file but the folder holds `asset_export_*.csv` sheets, the app offers to rebuild from
+them without blocking. A rebuild applies the sheets oldest first by `exported_at` (a later sheet
+replaces an asset's rows), uses only the newest sheet's project, marks saved media as reviewed,
+and leaves `list_generated_at` empty for the next list to set.
+
 ## 5. Personal data in the browser
 
 - The consented list lives **in memory only**. Reloading the page means loading the list again

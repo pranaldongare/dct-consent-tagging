@@ -28,6 +28,18 @@ export interface ListUiState {
   isLoading: boolean;
 }
 
+/** R-44/R-45: a damaged progress file, or saved sheets in a folder without one. */
+export interface ProgressRecoveryOffer {
+  kind: 'damaged' | 'missing';
+  error: string | null;
+  backup: ProgressDocument | null;
+  rebuilt: ProgressDocument | null;
+  usedSheets: string[];
+  skippedSheets: { fileName: string; reason: string }[];
+}
+
+export type ProgressRecoveryChoice = 'backup' | 'sheets' | 'fresh';
+
 export interface AppPipeline {
   // Folder state
   directoryHandle: FileSystemDirectoryHandle | null;
@@ -41,6 +53,8 @@ export interface AppPipeline {
   // Resume / Progress state (UC-05, R-09, R-22..R-24, R-37)
   detectedProgress: ProgressDocument | null;
   progressReadError: string | null;
+  progressRecovery: ProgressRecoveryOffer | null;
+  resolveProgressRecovery: (choice: ProgressRecoveryChoice) => Promise<void>;
   reconciliation: ProgressReconciliationResult | null;
   listDeletionReminder: ListDeletionReminderStatus;
 

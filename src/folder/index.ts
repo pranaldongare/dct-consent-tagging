@@ -7,3 +7,4 @@ export * from './hashManager';
 export * from './progressWriter';
 export * from './fsHelpers';
 export * from './progressReader';
+export * from './progressRecovery';

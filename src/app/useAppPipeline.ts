@@ -8,7 +8,12 @@ import {
   readProgressFile,
   reconcileFolderWithProgress,
   isListDeletionReminderDue,
+  moveAsideDamagedProgress,
+  readProgressBackup,
+  readSavedSheets,
+  rebuildProgressFromSheets,
   type ProgressDocument,
+  type ReadProgressResult,
 } from '../folder';
 import {
   ConsentedListResult,
@@ -17,7 +22,7 @@ import {
   evaluateSelectability,
   checkListNotOlder,
 } from '../list';
-import type { AppPipeline } from '../ui/types';
+import type { AppPipeline, ProgressRecoveryChoice, ProgressRecoveryOffer } from '../ui/types';
 
 export interface UseAppPipelineOptions {
   workerFactory?: () => Worker;
@@ -43,6 +48,9 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
   // Resume / Progress file state
   const [detectedProgress, setDetectedProgress] = useState<ProgressDocument | null>(null);
   const [progressReadError, setProgressReadError] = useState<string | null>(null);
+  const [progressRecovery, setProgressRecovery] = useState<ProgressRecoveryOffer | null>(null);
+  const progressRecoveryRef = useRef<ProgressRecoveryOffer | null>(null);
+  progressRecoveryRef.current = progressRecovery;
 
   // Hashing state
   const [hashingProgress, setHashingProgress] = useState<AggregateProgress>(INITIAL_PROGRESS);
@@ -65,6 +73,8 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
   const hashFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   detectedProgressRef.current = detectedProgress;
+  const directoryHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
+  directoryHandleRef.current = directoryHandle;
   consentedListRef.current = consentedList;
   assetsRef.current = assets;
 
@@ -114,6 +124,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
       setFolderWarnings([]);
       setDetectedProgress(null);
       setProgressReadError(null);
+      setProgressRecovery(null);
       setHashingCompleted(false);
       setHashingProgress(INITIAL_PROGRESS);
       setAssetHashes({});
@@ -129,6 +140,8 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         setFolderWarnings(scanResult.warnings);
         setDetectedProgress(loadedProgress);
         setProgressReadError(progressRead.error ?? null);
+        // R-44/R-45: a damaged progress file, or sheets without one, can be recovered
+        setProgressRecovery(await findProgressRecovery(handle, progressRead));
 
         if (loadedProgress?.collection_ref) {
           setCollectionRef(loadedProgress.collection_ref);
@@ -391,6 +404,42 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
   );
 
   // Action: Reset
+  // R-44/R-45: the agent's choice for a damaged or missing progress file
+  const resolveProgressRecovery = useCallback(async (choice: ProgressRecoveryChoice) => {
+    const handle = directoryHandleRef.current;
+    if (!handle) return;
+    const offer = progressRecoveryRef.current;
+    if (!offer) return;
+    if (offer.kind === 'damaged') {
+      // Keep the damaged file under another name before anything can overwrite it
+      await moveAsideDamagedProgress(handle);
+    }
+    const doc =
+      choice === 'backup' ? offer.backup : choice === 'sheets' ? offer.rebuilt : null;
+    setDetectedProgress(doc);
+    setProgressReadError(null);
+    if (doc) {
+      setCollectionRef(doc.collection_ref);
+      const currentList = consentedListRef.current;
+      if (currentList && currentList.projectId !== doc.project_id) {
+        setConsentedList(null);
+        setListErrors([
+          {
+            code: 'RESUME_MISMATCH',
+            message: `This collection was tagged under project ${doc.project_id}; cannot use a list for ${currentList.projectId}`,
+          },
+        ]);
+      } else if (currentList) {
+        const stale = checkListNotOlder(currentList.listGeneratedAt, doc.list_generated_at);
+        if (stale) {
+          setConsentedList(null);
+          setListErrors([stale]);
+        }
+      }
+    }
+    setProgressRecovery(null);
+  }, []);
+
   const resetAll = useCallback(() => {
     if (hashFlushTimerRef.current !== null) {
       clearTimeout(hashFlushTimerRef.current);
@@ -407,6 +456,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     setCollectionRef('');
     setDetectedProgress(null);
     setProgressReadError(null);
+    setProgressRecovery(null);
     setHashingProgress(INITIAL_PROGRESS);
     setHashingCompleted(false);
     setAssetHashes({});
@@ -437,7 +487,9 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         !folderScanning &&
         consentedList !== null &&
         // A refused older list (R-43) leaves the newer loaded list usable
-        listErrors.every((error) => error.code === 'STALE_LIST')
+        listErrors.every((error) => error.code === 'STALE_LIST') &&
+        // R-44: a damaged progress file must be resolved before tagging can write a new one
+        progressRecovery?.kind !== 'damaged'
     );
   }, [
     directoryHandle,
@@ -446,6 +498,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     folderScanning,
     consentedList,
     listErrors,
+    progressRecovery,
   ]);
 
   return {
@@ -458,6 +511,8 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     setCollectionRef,
     detectedProgress,
     progressReadError,
+    progressRecovery,
+    resolveProgressRecovery,
     reconciliation,
     listDeletionReminder,
     hashingProgress,
@@ -475,5 +530,28 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     updateRedactedAssetFile,
     resetAll,
     isReadyForTagging,
+  };
+}
+
+/** What can be offered when the progress file is damaged, or missing while sheets exist. */
+async function findProgressRecovery(
+  handle: FileSystemDirectoryHandle,
+  progressRead: ReadProgressResult
+): Promise<ProgressRecoveryOffer | null> {
+  const damaged = progressRead.found && !progressRead.document;
+  if (!damaged && progressRead.found) return null;
+  const [backup, sheets] = await Promise.all([
+    damaged ? readProgressBackup(handle) : Promise.resolve(null),
+    readSavedSheets(handle),
+  ]);
+  const rebuild = rebuildProgressFromSheets(sheets);
+  if (!damaged && !rebuild.document) return null;
+  return {
+    kind: damaged ? 'damaged' : 'missing',
+    error: progressRead.error ?? null,
+    backup,
+    rebuilt: rebuild.document,
+    usedSheets: rebuild.usedSheets,
+    skippedSheets: rebuild.skippedSheets,
   };
 }

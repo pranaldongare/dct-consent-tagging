@@ -5,6 +5,7 @@ import { FolderSection } from './FolderSection';
 import { AssetTable } from './AssetTable';
 import { ListSection } from './ListSection';
 import { ResumeBanner } from './ResumeBanner';
+import { ProgressRecoveryPanel } from './ProgressRecoveryPanel';
 
 export const StartScreen: React.FC<StartScreenProps> = ({
   pipeline,
@@ -22,6 +23,8 @@ export const StartScreen: React.FC<StartScreenProps> = ({
     consentedList,
     detectedProgress,
     progressReadError,
+    progressRecovery,
+    resolveProgressRecovery,
     reconciliation,
     listDeletionReminder,
   } = pipeline;
@@ -44,6 +47,9 @@ export const StartScreen: React.FC<StartScreenProps> = ({
     <div data-testid="start-screen" className="space-y-6">
       {/* 1. Collection Folder Ingestion */}
       <FolderSection pipeline={pipeline} />
+
+      {/* R-44/R-45: damaged or missing progress file */}
+      <ProgressRecoveryPanel offer={progressRecovery} onResolve={resolveProgressRecovery} />
 
       {/* Existing Progress Resume Banner & 7-day List Deletion Reminder */}
       <ResumeBanner

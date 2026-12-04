@@ -1,6 +1,6 @@
 # Acceptance tests
 
-Eighteen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
+Nineteen tests: vitest for logic, Playwright (Chrome) for screens. Fixtures copy
 `examples/sample-collection/` into a temporary folder; Playwright grants folder access through
 a test hook. Synthetic data only.
 
@@ -21,8 +21,9 @@ a test hook. Synthetic data only.
 | T-13 | Keyboard and accessibility | The whole sample collection can be tagged and saved with the keyboard only; axe reports no serious or critical issue on any screen | R-17 |
 | T-14 | Scale and warnings | A generated 1 000-file folder opens, hashes in the background with the workspace responsive (switching assets under 200 ms), and saves; an asset named after a list person triggers the filename warning; a project last saved 8 days ago shows the list-deletion reminder | R-04, R-30, R-37 |
 | T-15 | Viewers by type | `VID-0005.mp4` plays and is not done until played to the end (or "reviewed outside the app" is confirmed and recorded); `AUD-0006.wav` likewise, and the panel heading reads "heard in this recording"; `SNS-0007.csv` shows its first lines; `DOC-0008.pdf` opens in the PDF viewer; a renamed `.mkv` and a `.heic` image show the no-preview fallback and can still be tagged | R-39–R-41 |
-| T-16 | Files are never touched | After a full tag-and-save run, every asset's SHA-256, size and last-modified time are unchanged; the only new files in the folder are the sheet and `.dct-progress.json`; a generated 4 GB video hashes in the background with the workspace responsive | R-04, R-38 |
+| T-16 | Files are never touched | After a full tag-and-save run, every asset's SHA-256, size and last-modified time are unchanged; the only new files in the folder are the sheet, `.dct-progress.json` and its backup `.dct-progress.bak.json`; a generated 4 GB video hashes in the background with the workspace responsive | R-04, R-38, R-44 |
 | T-17 | Tag no longer eligible | After tagging Synthetic Person 001 on IMG-0001.png (with 002) and IMG-0002.png (alone), loading the sample list without 001's row shows a banner counting 2 assets, a *Not on current list* chip with no ✕ and both assets not done; cancelling a reset changes nothing; confirming the reset on IMG-0001.png keeps 002 and sets the bystander count to 1; *Reset all…* then leaves IMG-0002.png *bystander only — delete this file* and a list marking 001 a minor flags the chip *Minor — not eligible* with the same reset | R-42 |
 | T-18 | Older list refused | With a progress file recording `list_generated_at` 2026-11-03, the sample list (2026-11-01) is refused with `STALE_LIST` and a copy dated 2026-11-03 loads; loading the sample list after the newer one in the same session is refused while the newer list stays in use; opening that folder after loading the sample list refuses the list | R-43 |
+| T-19 | Progress recovery | A valid progress file is backed up before it is rewritten and a damaged one never replaces the backup; opening a folder with a damaged progress file blocks tagging until a choice is made, keeps it as `.dct-progress.damaged-<UTC>.json`, and *Restore from backup* restores the tags; a folder with the sample sheet and no progress file offers *Rebuild*, which restores the sample sheet's tags; the sample sheet plus the correction sheet rebuild IMG-0002.png from the correction | R-44, R-45 |
 
 `python -m unittest tools/test_validate_export.py` (20 tests) keeps passing throughout.

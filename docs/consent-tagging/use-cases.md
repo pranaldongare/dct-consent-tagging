@@ -33,7 +33,7 @@ handles corrections and deletion requests (often the same person). Screens are d
 | R-04 | Each asset's SHA-256 is computed from its bytes, streamed in chunks; hashing runs in the background and shows progress; a 1 000-file folder and a 4 GB video both stay responsive. |
 | R-05 | In a browser without the File System Access API the app shows one page explaining that Chrome or Edge is required, and nothing else. |
 | R-06 | No file byte, filename or hash is sent over the network. The page's CSP has `connect-src 'none'`. |
-| R-38 | The app never modifies, converts, re-encodes or writes into an asset file; the only files it writes are the sheet and the progress file (and deletes, on request, under UC-07 and UC-08). |
+| R-38 | The app never modifies, converts, re-encodes or writes into an asset file; the only files it writes are the sheet, the progress file and its backup and, when it is damaged, a kept-aside copy (R-44) (and deletes, on request, under UC-07 and UC-08). |
 
 ### UC-02 · Load the consented list
 
@@ -47,6 +47,8 @@ handles corrections and deletion requests (often the same person). Screens are d
 | R-08 | The list is held in memory only; it is never written to browser storage, the progress file, the URL or logs. |
 | R-09 | When resuming, a list for a different project than the progress file's is refused. |
 | R-43 | A list generated before the newest list already used for the collection (recorded in the progress file, or loaded earlier in the session) is refused whole with the reason; a list already loaded stays in use. |
+| R-44 | Before each progress write, the current progress file is copied to `.dct-progress.bak.json` if it is valid. A damaged progress file is never overwritten silently: tagging waits until the agent restores the backup, rebuilds from the saved sheets (R-45) or starts fresh, and the damaged file is first kept as `.dct-progress.damaged-<UTC timestamp>.json`. |
+| R-45 | When the progress file is damaged, or missing while `asset_export_*.csv` sheets are in the folder, the app offers to rebuild the tags from those sheets: applied oldest first by `exported_at`, a later sheet replacing an asset's earlier rows; sheets it cannot read, or for another project, are listed and not used. |
 | R-42 | A tag the loaded list no longer allows is flagged with its reason: the person is not on a newer list for the same project (for example they withdrew consent), is now marked a minor, or their consent had expired at the asset's capture time. Its asset is not done, and the flag says how many assets are affected. After the agent confirms, per asset or for all affected assets at once, each such tag is removed and counted as one bystander, so the asset is held (or becomes *bystander only*). A flagged tag cannot be removed any other way. |
 
 ### UC-03 · Tag the people in an asset

@@ -1,4 +1,5 @@
 import type { AssetType, CaptureTimeSource } from './types';
+import { backupCurrentProgress } from './progressRecovery';
 
 export const PROGRESS_FILE_NAME = '.dct-progress.json';
 export const PROGRESS_TEMP_FILE_NAME = '.dct-progress.json.tmp';
@@ -128,6 +129,9 @@ export async function writeProgressFile(
   let tmpCreated = false;
 
   try {
+    // 0. Keep the last good progress file as .dct-progress.bak.json (R-44)
+    await backupCurrentProgress(directoryHandle);
+
     // 1. Write to temporary file first
     const tmpHandle = (await directoryHandle.getFileHandle(PROGRESS_TEMP_FILE_NAME, {
       create: true,
