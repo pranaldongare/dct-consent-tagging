@@ -26,6 +26,35 @@ export function getDefaultCaptureTimezone(): string {
   return 'Asia/Kolkata';
 }
 
+/** True for an IANA time zone this browser knows (R-48). */
+export function isValidTimezone(timezone: string): boolean {
+  if (!timezone) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The IANA time zones offered on the Start screen, with the given one always included. */
+export function listTimezones(include?: string): string[] {
+  let zones: string[] = [];
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  try {
+    zones = intl.supportedValuesOf?.('timeZone') ?? [];
+  } catch {
+    zones = [];
+  }
+  if (zones.length === 0) {
+    zones = ['Asia/Kolkata', 'UTC', 'Europe/London', 'America/New_York', 'Asia/Singapore'];
+  }
+  const set = new Set(zones);
+  set.add('UTC');
+  if (include) set.add(include);
+  return [...set].sort();
+}
+
 export function parseDateComponents(value: unknown): DateComponents | null {
   if (typeof value === 'string') {
     const match = value

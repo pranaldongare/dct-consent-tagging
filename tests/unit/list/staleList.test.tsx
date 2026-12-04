@@ -60,7 +60,7 @@ describe('R-43: an older consented list is refused — Start screen', () => {
   }
 
   async function uploadList(user: ReturnType<typeof userEvent.setup>, csv: string, name: string) {
-    await user.upload(screen.getByTestId('consented-list-input'), new File([csv], name, { type: 'text/csv' }));
+    await user.upload(await screen.findByTestId('consented-list-input'), new File([csv], name, { type: 'text/csv' }));
   }
 
   it('refuses a list older than the one recorded in the progress file', async () => {

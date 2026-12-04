@@ -248,7 +248,7 @@ describe('Participants no longer on the consented list — workspace flow', () =
 
   async function loadList(user: ReturnType<typeof userEvent.setup>, csv: string, name: string) {
     await user.upload(
-      screen.getByTestId('consented-list-input'),
+      await screen.findByTestId('consented-list-input'),
       new File([csv], name, { type: 'text/csv' })
     );
     await waitFor(() => expect(screen.getByTestId('proceed-button')).not.toBeDisabled());

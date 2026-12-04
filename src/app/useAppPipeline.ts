@@ -10,6 +10,9 @@ import {
   isListDeletionReminderDue,
   moveAsideDamagedProgress,
   createFolderPresence,
+  extractCaptureTime,
+  getDefaultCaptureTimezone,
+  isValidTimezone,
   type FolderPresence,
   readProgressBackup,
   readSavedSheets,
@@ -46,6 +49,13 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
   const [folderScanning, setFolderScanning] = useState(false);
   const [folderWarnings, setFolderWarnings] = useState<string[]>([]);
   const [collectionRef, setCollectionRef] = useState('');
+  // R-48: the time zone EXIF capture times are read in, per collection
+  const [captureTimezone, setCaptureTimezoneState] = useState<string>(() =>
+    getDefaultCaptureTimezone()
+  );
+  const captureTimezoneRef = useRef(captureTimezone);
+  captureTimezoneRef.current = captureTimezone;
+  const timezoneRunRef = useRef(0);
 
   // Resume / Progress file state
   const [detectedProgress, setDetectedProgress] = useState<ProgressDocument | null>(null);
@@ -148,16 +158,24 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
       setAssetHashes({});
 
       try {
-        const [scanResult, progressRead, openElsewhere]: [
-          FolderScanResult,
+        const [progressRead, openElsewhere]: [
           Awaited<ReturnType<typeof readProgressFile>>,
           boolean,
         ] = await Promise.all([
-          scanFolder(handle),
           readProgressFile(handle),
           folderPresenceRef.current?.isOpenElsewhere(handle) ?? Promise.resolve(false),
         ]);
         setFolderOpenElsewhere(openElsewhere);
+        // R-48: a collection keeps the time zone it was tagged with
+        const savedTimezone = progressRead.document?.capture_timezone;
+        const timezone =
+          savedTimezone && isValidTimezone(savedTimezone)
+            ? savedTimezone
+            : captureTimezoneRef.current;
+        timezoneRunRef.current += 1;
+        setCaptureTimezoneState(timezone);
+        captureTimezoneRef.current = timezone;
+        const scanResult: FolderScanResult = await scanFolder(handle, { timezone });
 
         const loadedProgress = progressRead.document;
         setAssets(scanResult.assets);
@@ -292,7 +310,20 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         if (hashManagerRef.current === manager) {
           flushPendingHashes();
           setHashingCompleted(true);
-          setAssets([...scanResult.assets]);
+          // Merge the hashes into the current assets: they may have changed since the scan
+          // (capture time zone, R-48; files found changed or removed, R-46)
+          const scanned = new Map(scanResult.assets.map((a) => [a.assetId, a]));
+          setAssets((prev) =>
+            prev.map((asset) => {
+              const hashed = scanned.get(asset.assetId);
+              if (!hashed) return asset;
+              return {
+                ...asset,
+                sha256: asset.sha256 ?? hashed.sha256,
+                hashProgress: hashed.hashProgress ?? asset.hashProgress,
+              };
+            })
+          );
         }
       } catch (err) {
         setFolderScanning(false);
@@ -466,6 +497,32 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     setProgressEpoch((epoch) => epoch + 1);
   }, []);
 
+  // R-48: a new capture time zone re-reads the EXIF capture times of the images
+  const setCaptureTimezone = useCallback(async (timezone: string) => {
+    if (!isValidTimezone(timezone) || timezone === captureTimezoneRef.current) return;
+    captureTimezoneRef.current = timezone;
+    setCaptureTimezoneState(timezone);
+    const run = ++timezoneRunRef.current;
+    const updates = new Map<string, string>();
+    for (const asset of assetsRef.current) {
+      if (asset.captureTimeSource !== 'exif') continue;
+      try {
+        const result = await extractCaptureTime(asset.file, asset.assetType, timezone);
+        if (result.source === 'exif') updates.set(asset.assetId, result.capturedAt);
+      } catch {
+        // Keep the time read before
+      }
+    }
+    // A folder opened or another zone chosen meanwhile wins
+    if (run !== timezoneRunRef.current || updates.size === 0) return;
+    setAssets((prev) =>
+      prev.map((asset) => {
+        const capturedAt = updates.get(asset.assetId);
+        return capturedAt && capturedAt !== asset.capturedAt ? { ...asset, capturedAt } : asset;
+      })
+    );
+  }, []);
+
   // R-47: the agent chose to work on a folder another tab also has open
   const ignoreFolderOpenElsewhere = useCallback(() => setFolderOpenElsewhere(false), []);
 
@@ -547,6 +604,8 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     progressRecovery,
     resolveProgressRecovery,
     progressEpoch,
+    captureTimezone,
+    setCaptureTimezone,
     folderOpenElsewhere,
     ignoreFolderOpenElsewhere,
     reconciliation,

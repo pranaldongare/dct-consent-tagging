@@ -276,3 +276,30 @@ export function progressJson(overrides: Record<string, unknown> = {}): string {
     2
   );
 }
+
+/** A minimal JPEG holding only an EXIF DateTimeOriginal ("YYYY:MM:DD HH:MM:SS"), synthetic. */
+export function makeExifJpeg(dateTimeOriginal: string): Uint8Array {
+  const tiff = new Uint8Array(64);
+  const view = new DataView(tiff.buffer);
+  tiff.set([0x49, 0x49, 0x2a, 0x00]); // "II", 42
+  view.setUint32(4, 8, true); // IFD0
+  view.setUint16(8, 1, true);
+  view.setUint16(10, 0x8769, true); // Exif IFD pointer
+  view.setUint16(12, 4, true);
+  view.setUint32(14, 1, true);
+  view.setUint32(18, 26, true);
+  view.setUint32(22, 0, true);
+  view.setUint16(26, 1, true);
+  view.setUint16(28, 0x9003, true); // DateTimeOriginal
+  view.setUint16(30, 2, true);
+  view.setUint32(32, 20, true);
+  view.setUint32(36, 44, true);
+  view.setUint32(40, 0, true);
+  tiff.set(new TextEncoder().encode(dateTimeOriginal.padEnd(19).slice(0, 19)), 44);
+  const header = new TextEncoder().encode('Exif\0\0');
+  const segmentLength = 2 + header.length + tiff.length;
+  return new Uint8Array([
+    0xff, 0xd8, 0xff, 0xe1, segmentLength >> 8, segmentLength & 0xff,
+    ...header, ...tiff, 0xff, 0xd9,
+  ]);
+}

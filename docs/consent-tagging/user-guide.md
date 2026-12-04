@@ -29,7 +29,7 @@ Open Chrome or Edge to `http://localhost:4173`.
 1. **Open collection folder**: Click **Open collection folder** and choose the folder containing your captured files.
    - Every file in the folder and subfolders is listed with `/` separators (`asset_id`) and classified (`image`, `video`, `audio`, `sensor`, `document`, `other`). Hidden dotfiles and previous `asset_export_*.csv` files are excluded automatically.
    - If the folder contains an optional `dct-types.json` mapping (for example `{"sensor": [".edf", ".bin"]}`), custom extensions are applied immediately.
-   - Capture timestamps are read from EXIF `DateTimeOriginal` (converted from the configured capture timezone to UTC), MP4/MOV `mvhd` creation time, or file last-modified time (flagged in the table).
+   - Capture timestamps are read from EXIF `DateTimeOriginal` (converted to UTC from the **Camera clock time zone** chosen on the Start screen; default `Asia/Kolkata`, remembered with the collection's progress; changing it re-reads the photo times), MP4/MOV `mvhd` creation time, or file last-modified time (flagged in the table).
    - SHA-256 checksums stream in the background in 8 MB chunks so large folders and multi-gigabyte videos keep the interface responsive.
 2. **Load consented list**: Click **Load consented list** and choose the project's `consented_list_*.csv` file (usually kept outside the collection folder).
    - The app validates rules `L01–L04`; invalid files are refused whole with the rule code.

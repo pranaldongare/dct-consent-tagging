@@ -166,7 +166,9 @@ type AssetEntry = {
 ```
 
 - `capturedAt`, in order of preference: images — EXIF `DateTimeOriginal`, which has no time
-  zone, so interpret it in `VITE_CAPTURE_TIMEZONE` (default `Asia/Kolkata`) and convert to UTC;
+  zone, so interpret it in the collection's capture time zone and convert to UTC (R-48: chosen
+  on the Start screen, default `VITE_CAPTURE_TIMEZONE`, else `Asia/Kolkata`, kept in the
+  progress file as `capture_timezone`; changing it re-reads the images' EXIF times);
   MP4/MOV — the `mvhd` creation time (already UTC); everything else, or when those are missing —
   the file's `lastModified`. The source is recorded so the review screen can warn "capture time
   from file date".
@@ -208,6 +210,7 @@ contact hints — so a copied folder does not leak who is in it.
   "format": "dct.progress", "format_version": 1,
   "collection_ref": "LAB-A-2026-11-04-01",
   "project_id": "6f1c…", "list_generated_at": "2026-11-01T04:30:00Z",
+  "capture_timezone": "Asia/Kolkata",
   "assets": {
     "IMG-0001.png": { "sha256": "2180…", "captured_at": "2026-11-04T06:02:11Z",
                       "captured_at_source": "exif", "asset_type": "image",

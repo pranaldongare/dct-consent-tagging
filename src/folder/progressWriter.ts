@@ -33,6 +33,8 @@ export interface ProgressDocument {
   collection_ref: string;
   project_id: string;
   list_generated_at: string;
+  /** R-48: IANA time zone EXIF capture times were read in; absent in older files */
+  capture_timezone?: string;
   assets: Record<string, ProgressAssetEntry>;
   saves: ProgressSaveEntry[];
 }
@@ -57,6 +59,7 @@ export interface BuildProgressInput {
   listGeneratedAt: string;
   assets: ProgressAssetInput[];
   saves?: ProgressSaveEntry[];
+  captureTimezone?: string;
 }
 
 interface FileSystemFileHandleWithMove extends FileSystemFileHandle {
@@ -103,6 +106,7 @@ export function buildProgressDocument(input: BuildProgressInput): ProgressDocume
     collection_ref: input.collectionRef,
     project_id: input.projectId,
     list_generated_at: input.listGeneratedAt,
+    ...(input.captureTimezone ? { capture_timezone: input.captureTimezone } : {}),
     assets: assetsRecord,
     saves: input.saves ? [...input.saves] : [],
   };

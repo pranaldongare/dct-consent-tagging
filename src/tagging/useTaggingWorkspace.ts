@@ -35,6 +35,8 @@ export interface UseTaggingWorkspaceInput {
   initialProgress?: ProgressDocument | null;
   /** Changes whenever the progress file on disk is (re)established: folder opened, recovery chosen */
   progressEpoch?: number;
+  /** R-48: recorded in the progress file */
+  captureTimezone?: string;
 }
 
 export type ProgressSaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
@@ -71,6 +73,7 @@ export function useTaggingWorkspace({
   collectionRef,
   initialProgress = null,
   progressEpoch = 0,
+  captureTimezone,
 }: UseTaggingWorkspaceInput): TaggingWorkspaceController {
   const [state, dispatch] = useReducer(
     taggingReducer,
@@ -239,6 +242,7 @@ export function useTaggingWorkspace({
       listGeneratedAt: consentedList.listGeneratedAt,
       assets: state.assets,
       saves,
+      captureTimezone,
     });
 
     const digest = JSON.stringify(doc);
@@ -270,7 +274,7 @@ export function useTaggingWorkspace({
     lastSavedDigestRef.current = digest;
     setSaveStatus('saving');
     saverRef.current?.schedule(directoryHandle, doc);
-  }, [directoryHandle, consentedList, collectionRef, saves, state.assets]);
+  }, [directoryHandle, consentedList, collectionRef, saves, state.assets, captureTimezone]);
 
   const flushProgress = useCallback(async () => {
     await saverRef.current?.flush();
@@ -307,6 +311,7 @@ export function useTaggingWorkspace({
         listGeneratedAt: consentedList.listGeneratedAt,
         assets: targetAssets,
         saves: nextSaves,
+        captureTimezone,
       });
       lastSavedDigestRef.current = JSON.stringify(document);
       setSaveStatus('saving');
@@ -321,7 +326,7 @@ export function useTaggingWorkspace({
       setSaveStatus('saved');
       setLastSaveError(null);
     },
-    [collectionRef, consentedList, directoryHandle, state.assets]
+    [captureTimezone, collectionRef, consentedList, directoryHandle, state.assets]
   );
 
   return {

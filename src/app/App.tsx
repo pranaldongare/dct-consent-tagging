@@ -59,6 +59,7 @@ export const App: React.FC = () => {
     collectionRef: pipeline.collectionRef,
     initialProgress: pipeline.detectedProgress,
     progressEpoch: pipeline.progressEpoch,
+    captureTimezone: pipeline.captureTimezone,
   });
 
   const effectiveScreen = pipeline.isReadyForTagging ? currentScreen : 'start';
