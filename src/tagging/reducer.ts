@@ -27,7 +27,7 @@ export const INITIAL_TAGGING_WORKSPACE_STATE: TaggingWorkspaceState = {
  * Tags to reset on one asset because their person_id is no longer on the loaded consented list
  * (for example, the person withdrew consent and a fresh list was imported).
  */
-export interface WithdrawnPersonReset {
+export interface IneligibleTagReset {
   assetId: string;
   personIds: string[];
 }
@@ -43,7 +43,7 @@ export type TaggingAction =
   | { type: 'SELECT_ASSET'; assetId: string }
   | { type: 'ADD_PERSON_TAG'; assetId: string; personId: string; isSelectable?: boolean }
   | { type: 'REMOVE_PERSON_TAG'; assetId: string; personId: string }
-  | { type: 'RESET_WITHDRAWN_PERSONS'; resets: WithdrawnPersonReset[] }
+  | { type: 'RESET_INELIGIBLE_TAGS'; resets: IneligibleTagReset[] }
   | { type: 'SET_BYSTANDER_COUNT'; assetId: string; count: number }
   | { type: 'INCREMENT_BYSTANDER'; assetId: string }
   | { type: 'DECREMENT_BYSTANDER'; assetId: string }
@@ -346,9 +346,9 @@ export function taggingReducer(
       return nextAssets === state.assets ? state : { ...state, assets: nextAssets };
     }
 
-    case 'RESET_WITHDRAWN_PERSONS': {
-      // The withdrawn person still appears in the file but is no longer on the list, so they are
-      // now a bystander by definition. Their tag is removed and one bystander is counted for each
+    case 'RESET_INELIGIBLE_TAGS': {
+      // The person still appears in the file but can no longer be tagged (withdrawn, minor or
+      // consent expired at capture), so they are now a bystander by definition. Their tag is removed and one bystander is counted for each
       // removed person, so nobody who appears without consent is dropped (AGENTS.md rule 5).
       const resetsById = new Map<string, Set<string>>();
       for (const reset of action.resets) {

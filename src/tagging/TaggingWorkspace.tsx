@@ -1,10 +1,11 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { ArrowLeft, CheckCircle2, Loader2, HardDrive, UserX } from 'lucide-react';
 import type { AggregateProgress, AssetType } from '../folder';
 import type { ConsentedListResult } from '../list';
 import { CenterViewerPane, type ViewerKeyboardActions } from '../viewers';
 import { AssetListPane } from './AssetListPane';
 import { PeoplePanel } from './PeoplePanel';
+import { getIneligibleTags } from './selectors';
 import type { TaggingWorkspaceController } from './useTaggingWorkspace';
 import type { TaggingFilterStatus, TaggingFilterType } from './types';
 
@@ -82,24 +83,24 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     filteredAssets,
     activeAsset,
     stats,
-    knownPersonIds,
-    withdrawnResets,
-    resetWithdrawnPersons,
+    personEligibility,
+    ineligibleResets,
+    resetIneligibleTags,
     fileLookup,
     saves,
     saveStatus,
     flushProgress,
   } = controller;
 
-  const [confirmingWithdrawnBatch, setConfirmingWithdrawnBatch] = useState(false);
-  const withdrawnTagCount = withdrawnResets.reduce(
+  const [confirmingIneligibleBatch, setConfirmingIneligibleBatch] = useState(false);
+  const ineligibleTagCount = ineligibleResets.reduce(
     (total, reset) => total + reset.personIds.length,
     0
   );
-  const activeWithdrawnPersonIds =
-    (activeAsset &&
-      withdrawnResets.find((reset) => reset.assetId === activeAsset.assetId)?.personIds) ||
-    [];
+  const activeIneligibleTags = useMemo(
+    () => (activeAsset ? getIneligibleTags(activeAsset, personEligibility) : []),
+    [activeAsset, personEligibility]
+  );
 
   const [leftWidth, setLeftWidth] = useState(290);
   const [rightWidth, setRightWidth] = useState(350);
@@ -366,50 +367,51 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Participants no longer on the loaded consented list (e.g. consent withdrawn) */}
-      {withdrawnResets.length > 0 && (
+      {/* Tagged people the loaded list no longer allows (R-42): withdrawn, minor, expired */}
+      {ineligibleResets.length > 0 && (
         <div
           role="alert"
-          data-testid="withdrawn-batch-banner"
+          data-testid="ineligible-batch-banner"
           className="bg-red-50 border-b border-red-300 px-4 py-2 text-xs text-red-900 flex items-center justify-between gap-3 flex-shrink-0"
         >
           <div className="flex items-start space-x-1.5">
             <UserX className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-700" />
-            <span data-testid="withdrawn-batch-summary">
-              {withdrawnResets.length === 1 ? '1 asset has' : `${withdrawnResets.length} assets have`}{' '}
-              {withdrawnTagCount === 1 ? '1 tagged participant' : `${withdrawnTagCount} tagged participants`}{' '}
-              who {withdrawnTagCount === 1 ? 'is' : 'are'} not on the current consented list (consent
-              withdrawn or removed). Resetting removes those tags and counts each as a bystander;
-              the assets will be held until redacted or deleted.
+            <span data-testid="ineligible-batch-summary">
+              {ineligibleResets.length === 1 ? '1 asset has' : `${ineligibleResets.length} assets have`}{' '}
+              {ineligibleTagCount === 1 ? '1 tagged participant' : `${ineligibleTagCount} tagged participants`}{' '}
+              who {ineligibleTagCount === 1 ? 'is' : 'are'} no longer eligible: not on the current
+              consented list (consent withdrawn or removed), marked as a minor, or with consent that
+              had expired before capture. Resetting removes those tags and counts each as a
+              bystander; the assets will be held until redacted or deleted.
             </span>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <button
               type="button"
-              data-testid="withdrawn-show-btn"
-              onClick={() => dispatch({ type: 'SET_STATUS_FILTER', filter: 'withdrawn' })}
+              data-testid="ineligible-show-btn"
+              onClick={() => dispatch({ type: 'SET_STATUS_FILTER', filter: 'ineligible' })}
               className="px-2 py-1 rounded border border-red-300 bg-white text-red-800 hover:bg-red-100"
             >
               Show affected
             </button>
-            {confirmingWithdrawnBatch ? (
+            {confirmingIneligibleBatch ? (
               <>
                 <button
                   type="button"
-                  data-testid="withdrawn-batch-confirm-btn"
+                  data-testid="ineligible-batch-confirm-btn"
                   onClick={() => {
-                    setConfirmingWithdrawnBatch(false);
-                    resetWithdrawnPersons();
+                    setConfirmingIneligibleBatch(false);
+                    resetIneligibleTags();
                   }}
                   className="px-2 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800"
                 >
-                  Confirm reset of {withdrawnResets.length}{' '}
-                  {withdrawnResets.length === 1 ? 'asset' : 'assets'}
+                  Confirm reset of {ineligibleResets.length}{' '}
+                  {ineligibleResets.length === 1 ? 'asset' : 'assets'}
                 </button>
                 <button
                   type="button"
-                  data-testid="withdrawn-batch-cancel-btn"
-                  onClick={() => setConfirmingWithdrawnBatch(false)}
+                  data-testid="ineligible-batch-cancel-btn"
+                  onClick={() => setConfirmingIneligibleBatch(false)}
                   className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
@@ -418,8 +420,8 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             ) : (
               <button
                 type="button"
-                data-testid="withdrawn-batch-reset-btn"
-                onClick={() => setConfirmingWithdrawnBatch(true)}
+                data-testid="ineligible-batch-reset-btn"
+                onClick={() => setConfirmingIneligibleBatch(true)}
                 className="px-2 py-1 rounded border border-red-400 bg-white text-red-800 font-medium hover:bg-red-100"
               >
                 Reset all…
@@ -440,7 +442,7 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
           typeFilter={state.typeFilter}
           searchQuery={state.assetSearchQuery}
           widthPx={leftWidth}
-          knownPersonIds={knownPersonIds}
+          personEligibility={personEligibility}
           onSelectAsset={handleSelectAsset}
           onStatusFilterChange={(filter: TaggingFilterStatus) =>
             dispatch({ type: 'SET_STATUS_FILTER', filter })
@@ -577,10 +579,10 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             dispatch({ type: 'TOGGLE_NO_PERSON', assetId: activeAsset.assetId });
           }}
           onRequestNewList={() => void handleBack()}
-          withdrawnPersonIds={activeWithdrawnPersonIds}
-          onResetWithdrawnPersons={() => {
+          ineligibleTags={activeIneligibleTags}
+          onResetIneligibleTags={() => {
             if (!activeAsset) return;
-            resetWithdrawnPersons([activeAsset.assetId]);
+            resetIneligibleTags([activeAsset.assetId]);
           }}
         />
       </div>

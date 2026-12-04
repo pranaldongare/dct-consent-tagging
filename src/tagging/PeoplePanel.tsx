@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { evaluateSelectability, type ConsentedListResult, type ConsentedPerson } from '../list';
 import { MAX_BYSTANDER_COUNT, MIN_BYSTANDER_COUNT } from './reducer';
-import { getPeoplePanelPrompt, isBystanderOnly } from './selectors';
+import {
+  getPeoplePanelPrompt,
+  INELIGIBLE_REASON_LABELS,
+  isBystanderOnly,
+  type IneligibleTag,
+} from './selectors';
 import type { AssetTagState } from './types';
 
 interface PeoplePanelProps {
@@ -27,10 +32,10 @@ interface PeoplePanelProps {
   onDecrementBystander: () => void;
   onToggleNoPerson: () => void;
   onRequestNewList?: () => void;
-  /** Tagged person_ids on this asset that are no longer on the loaded consented list */
-  withdrawnPersonIds?: string[];
+  /** Tags on this asset the loaded list no longer allows, with the reason for each (R-42) */
+  ineligibleTags?: IneligibleTag[];
   /** Remove those tags and count each removed person as a bystander (after confirmation) */
-  onResetWithdrawnPersons?: () => void;
+  onResetIneligibleTags?: () => void;
 }
 
 export const PeoplePanel: React.FC<PeoplePanelProps> = ({
@@ -46,13 +51,13 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
   onDecrementBystander,
   onToggleNoPerson,
   onRequestNewList,
-  withdrawnPersonIds = [],
-  onResetWithdrawnPersons,
+  ineligibleTags = [],
+  onResetIneligibleTags,
 }) => {
-  const [confirmingWithdrawnReset, setConfirmingWithdrawnReset] = useState(false);
+  const [confirmingIneligibleReset, setConfirmingIneligibleReset] = useState(false);
   const activeAssetId = asset?.assetId ?? null;
   useEffect(() => {
-    setConfirmingWithdrawnReset(false);
+    setConfirmingIneligibleReset(false);
   }, [activeAssetId]);
 
   // Fast lookup map for resolving selected person chips from in-memory consentedList
@@ -212,31 +217,32 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             </span>
           </div>
 
-          {withdrawnPersonIds.length > 0 && (
+          {ineligibleTags.length > 0 && (
             <div
               role="alert"
-              data-testid="withdrawn-persons-alert"
+              data-testid="ineligible-persons-alert"
               className="p-2.5 rounded border border-red-300 bg-red-50 text-xs text-red-900 space-y-2"
             >
               <div className="flex items-start space-x-1.5">
                 <UserX className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-red-700" />
                 <span>
-                  {withdrawnPersonIds.length === 1
+                  {ineligibleTags.length === 1
                     ? '1 tagged participant is'
-                    : `${withdrawnPersonIds.length} tagged participants are`}{' '}
-                  not on the current consented list (consent withdrawn or removed). Reset removes
-                  the tag and counts each of them as a bystander, so this asset will be held.
+                    : `${ineligibleTags.length} tagged participants are`}{' '}
+                  no longer eligible for this asset: not on the current consented list, marked as a
+                  minor, or their consent had expired before it was captured. Reset removes the
+                  tag and counts each of them as a bystander, so this asset will be held.
                 </span>
               </div>
-              {onResetWithdrawnPersons &&
-                (confirmingWithdrawnReset ? (
+              {onResetIneligibleTags &&
+                (confirmingIneligibleReset ? (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      data-testid="withdrawn-reset-confirm-btn"
+                      data-testid="ineligible-reset-confirm-btn"
                       onClick={() => {
-                        setConfirmingWithdrawnReset(false);
-                        onResetWithdrawnPersons();
+                        setConfirmingIneligibleReset(false);
+                        onResetIneligibleTags();
                       }}
                       className="px-2 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800"
                     >
@@ -244,8 +250,8 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      data-testid="withdrawn-reset-cancel-btn"
-                      onClick={() => setConfirmingWithdrawnReset(false)}
+                      data-testid="ineligible-reset-cancel-btn"
+                      onClick={() => setConfirmingIneligibleReset(false)}
                       className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                     >
                       Cancel
@@ -254,8 +260,8 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
                 ) : (
                   <button
                     type="button"
-                    data-testid="withdrawn-reset-btn"
-                    onClick={() => setConfirmingWithdrawnReset(true)}
+                    data-testid="ineligible-reset-btn"
+                    onClick={() => setConfirmingIneligibleReset(true)}
                     className="px-2 py-1 rounded border border-red-400 bg-white text-red-800 font-medium hover:bg-red-100"
                   >
                     Reset tags…
@@ -275,18 +281,20 @@ export const PeoplePanel: React.FC<PeoplePanelProps> = ({
             <div data-testid="selected-people-chips" className="flex flex-wrap gap-1.5">
               {asset.personIds.map((personId) => {
                 const person = personLookup.get(personId);
-                if (!person) {
-                  // Not on the loaded list: flagged, and removable only through the reset above,
+                const ineligible = ineligibleTags.find((tag) => tag.personId === personId);
+                if (!person || ineligible) {
+                  // Not eligible any more: flagged, and removable only through the reset above,
                   // which records the person as a bystander instead of dropping them.
+                  const reason = INELIGIBLE_REASON_LABELS[ineligible?.reason ?? 'not_on_list'];
                   return (
                     <span
                       key={personId}
                       data-testid={`selected-person-chip-${personId}`}
-                      data-withdrawn="true"
+                      data-ineligible={ineligible?.reason ?? 'not_on_list'}
                       className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-50 text-red-900 border border-red-300"
                     >
                       <UserX className="w-3.5 h-3.5 text-red-700 flex-shrink-0" />
-                      <span>Not on current list</span>
+                      <span>{person ? `${person.displayName} — ${reason}` : reason}</span>
                     </span>
                   );
                 }

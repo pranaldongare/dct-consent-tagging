@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ConsentedListResult } from '../list';
 import type { ProgressSaveEntry } from '../folder';
 import type { AssetTagState } from '../tagging';
-import { buildKnownPersonIds, isAssetDone } from '../tagging';
+import { buildPersonEligibility, isAssetDone } from '../tagging';
 import {
   validateExportWithConsentedList,
   type ValidationFinding,
@@ -131,10 +131,10 @@ export function useReviewExport({
     () => validateExportWithConsentedList(consentedList, sheet.csvText, new Date()),
     [consentedList, sheet.csvText]
   );
-  const knownPersonIds = useMemo(() => buildKnownPersonIds(consentedList), [consentedList]);
+  const personEligibility = useMemo(() => buildPersonEligibility(consentedList), [consentedList]);
   const notDoneAssets = useMemo(
-    () => assets.filter((asset) => !isAssetDone(asset, knownPersonIds)),
-    [assets, knownPersonIds]
+    () => assets.filter((asset) => !isAssetDone(asset, personEligibility)),
+    [assets, personEligibility]
   );
   const readinessErrors = useMemo(
     () =>

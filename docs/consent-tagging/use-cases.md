@@ -47,7 +47,7 @@ handles corrections and deletion requests (often the same person). Screens are d
 | R-08 | The list is held in memory only; it is never written to browser storage, the progress file, the URL or logs. |
 | R-09 | When resuming, a list for a different project than the progress file's is refused. |
 | R-43 | A list generated before the newest list already used for the collection (recorded in the progress file, or loaded earlier in the session) is refused whole with the reason; a list already loaded stays in use. |
-| R-42 | When a newer list for the same project no longer holds a `person_id` that is already tagged (for example, the person withdrew consent), every such tag is flagged *not on current list*, its asset is not done, and the flag says how many assets are affected. After the agent confirms, per asset or for all affected assets at once, each such tag is removed and counted as one bystander, so the asset is held (or becomes *bystander only*). A flagged tag cannot be removed any other way. |
+| R-42 | A tag the loaded list no longer allows is flagged with its reason: the person is not on a newer list for the same project (for example they withdrew consent), is now marked a minor, or their consent had expired at the asset's capture time. Its asset is not done, and the flag says how many assets are affected. After the agent confirms, per asset or for all affected assets at once, each such tag is removed and counted as one bystander, so the asset is held (or becomes *bystander only*). A flagged tag cannot be removed any other way. |
 
 ### UC-03 · Tag the people in an asset
 

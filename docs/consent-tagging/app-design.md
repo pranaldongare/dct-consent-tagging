@@ -74,17 +74,18 @@ after `list_valid_until`, or for an asset captured after it, every row is unsele
 An asset is **done** when it has at least one selected person, or "No person" on. An asset
 with only bystanders shows *bystander only — delete this file* and is never done (R-20).
 
-**A tagged person who is not on the loaded list** (R-42). Loading a newer list for the same
-project can drop a person who is already tagged, usually because they withdrew consent. The
-app compares every tagged `person_id` with the loaded list. A missing one shows as a red
-*Not on current list* chip with no ✕, its asset reads *not on current list — reset tags* and is
-not done, and a banner above the panes counts the affected assets, with *Show affected* (the
-*Not on current list* filter) and *Reset all…*. The people panel offers *Reset tags…* for the
-open asset. Both ask for confirmation. A reset removes each such tag and adds one to the
-bystander count per removed person (capped at 20): the person still appears in the file but no
-longer has consent, which makes them a bystander, so the asset is held, or is *bystander only*
-if nobody else was tagged. Until the reset, Review blocks the save: no `consent_id` can be looked
-up for the missing person, so the row fails E09.
+**A tag the loaded list no longer allows** (R-42). Loading a newer list for the same project
+can drop a person who is already tagged (usually because they withdrew consent), mark them a
+minor, or give their consent an expiry before an asset's capture time. The app checks every tag
+against the loaded list. Such a tag shows as a red chip with its reason (*Not on current list*,
+*Minor — not eligible*, *Consent expired before capture*) and no ✕; its asset reads *tag not
+eligible — reset tags* and is not done; a banner above the panes counts the affected assets,
+with *Show affected* (the *Tag not eligible* filter) and *Reset all…*; the people panel offers
+*Reset tags…* for the open asset. Both ask for confirmation. A reset removes each such tag and
+adds one to the bystander count per removed person (capped at 20): the person still appears in
+the file but cannot be tagged, which makes them a bystander, so the asset is held, or is
+*bystander only* if nobody else was tagged. Until the reset, Review blocks the save (E09 for a
+person not on the list, E06 for a minor, E07 for an expired consent).
 
 What "appears in" means depends on the type, and the people panel says so in its heading:
 

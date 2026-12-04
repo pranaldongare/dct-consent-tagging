@@ -11,14 +11,14 @@ import {
   INITIAL_TAGGING_WORKSPACE_STATE,
   taggingReducer,
   type TaggingAction,
-  type WithdrawnPersonReset,
+  type IneligibleTagReset,
 } from './reducer';
 import {
-  buildKnownPersonIds,
+  buildPersonEligibility,
   computeWorkspaceStats,
   filterWorkspaceAssets,
-  getWithdrawnPersonIds,
-  type KnownPersonIds,
+  getIneligiblePersonIds,
+  type PersonEligibility,
 } from './selectors';
 import type {
   AssetTagState,
@@ -45,11 +45,11 @@ export interface TaggingWorkspaceController {
   activeIngestedAsset: IngestedAsset | null;
   stats: WorkspaceStats;
   /** person_ids on the loaded consented list; undefined while no list is loaded */
-  knownPersonIds: KnownPersonIds | undefined;
+  personEligibility: PersonEligibility | undefined;
   /** Assets whose tagged people include someone no longer on the loaded list */
-  withdrawnResets: WithdrawnPersonReset[];
+  ineligibleResets: IneligibleTagReset[];
   /** Remove those tags and count each removed person as a bystander; all assets when omitted */
-  resetWithdrawnPersons: (assetIds?: string[]) => void;
+  resetIneligibleTags: (assetIds?: string[]) => void;
   fileLookup: Map<string, File>;
   saves: ProgressSaveEntry[];
   saveStatus: ProgressSaveStatus;
@@ -159,30 +159,30 @@ export function useTaggingWorkspace({
     return map;
   }, [assets]);
 
-  const knownPersonIds = useMemo(() => buildKnownPersonIds(consentedList), [consentedList]);
+  const personEligibility = useMemo(() => buildPersonEligibility(consentedList), [consentedList]);
 
-  const withdrawnResets = useMemo<WithdrawnPersonReset[]>(() => {
-    const resets: WithdrawnPersonReset[] = [];
+  const ineligibleResets = useMemo<IneligibleTagReset[]>(() => {
+    const resets: IneligibleTagReset[] = [];
     for (const asset of state.assets) {
-      const personIds = getWithdrawnPersonIds(asset, knownPersonIds);
+      const personIds = getIneligiblePersonIds(asset, personEligibility);
       if (personIds.length > 0) {
         resets.push({ assetId: asset.assetId, personIds });
       }
     }
     return resets;
-  }, [state.assets, knownPersonIds]);
+  }, [state.assets, personEligibility]);
 
-  const resetWithdrawnPersons = useCallback(
+  const resetIneligibleTags = useCallback(
     (assetIds?: string[]) => {
       const wanted = assetIds ? new Set(assetIds) : null;
       const resets = wanted
-        ? withdrawnResets.filter((reset) => wanted.has(reset.assetId))
-        : withdrawnResets;
+        ? ineligibleResets.filter((reset) => wanted.has(reset.assetId))
+        : ineligibleResets;
       if (resets.length > 0) {
-        dispatch({ type: 'RESET_WITHDRAWN_PERSONS', resets });
+        dispatch({ type: 'RESET_INELIGIBLE_TAGS', resets });
       }
     },
-    [withdrawnResets]
+    [ineligibleResets]
   );
 
   const filteredAssets = useMemo(
@@ -192,9 +192,9 @@ export function useTaggingWorkspace({
         state.statusFilter,
         state.typeFilter,
         state.assetSearchQuery,
-        knownPersonIds
+        personEligibility
       ),
-    [state.assets, state.statusFilter, state.typeFilter, state.assetSearchQuery, knownPersonIds]
+    [state.assets, state.statusFilter, state.typeFilter, state.assetSearchQuery, personEligibility]
   );
 
   const activeAsset = useMemo(
@@ -208,8 +208,8 @@ export function useTaggingWorkspace({
   );
 
   const stats = useMemo(
-    () => computeWorkspaceStats(state.assets, knownPersonIds),
-    [state.assets, knownPersonIds]
+    () => computeWorkspaceStats(state.assets, personEligibility),
+    [state.assets, personEligibility]
   );
 
   // Debounced (1s) identifiers-only write to .dct-progress.json whenever tags/hashes change
@@ -316,9 +316,9 @@ export function useTaggingWorkspace({
     activeAsset,
     activeIngestedAsset,
     stats,
-    knownPersonIds,
-    withdrawnResets,
-    resetWithdrawnPersons,
+    personEligibility,
+    ineligibleResets,
+    resetIneligibleTags,
     fileLookup,
     saves,
     saveStatus,
