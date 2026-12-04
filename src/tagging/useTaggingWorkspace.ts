@@ -33,9 +33,11 @@ export interface UseTaggingWorkspaceInput {
   consentedList: ConsentedListResult | null;
   collectionRef: string;
   initialProgress?: ProgressDocument | null;
+  /** Changes whenever the progress file on disk is (re)established: folder opened, recovery chosen */
+  progressEpoch?: number;
 }
 
-export type ProgressSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type ProgressSaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
 
 export interface TaggingWorkspaceController {
   state: TaggingWorkspaceState;
@@ -68,6 +70,7 @@ export function useTaggingWorkspace({
   consentedList,
   collectionRef,
   initialProgress = null,
+  progressEpoch = 0,
 }: UseTaggingWorkspaceInput): TaggingWorkspaceController {
   const [state, dispatch] = useReducer(
     taggingReducer,
@@ -91,6 +94,9 @@ export function useTaggingWorkspace({
       if (result.written) {
         setSaveStatus('saved');
         setLastSaveError(null);
+      } else if (result.conflict) {
+        setSaveStatus('conflict');
+        setLastSaveError(result.error ?? 'The progress file was changed elsewhere');
       } else {
         setSaveStatus('error');
         setLastSaveError(result.error ?? 'Could not write progress file');
@@ -106,6 +112,15 @@ export function useTaggingWorkspace({
       saver?.cancel();
     };
   }, []);
+
+  // R-47: remember the progress file as it is now, so a change made elsewhere stops auto-save
+  useEffect(() => {
+    if (!directoryHandle) return;
+    void saverRef.current?.captureBaseline(directoryHandle).then(() => {
+      if (!mountedRef.current) return;
+      setSaveStatus((status) => (status === 'conflict' ? 'idle' : status));
+    });
+  }, [directoryHandle, progressEpoch]);
 
   // Sync ingested folder assets, resumed `.dct-progress.json`, and background SHA-256 updates
   useEffect(() => {
@@ -299,7 +314,7 @@ export function useTaggingWorkspace({
       const result = await saverRef.current?.flush();
       if (!result?.written) {
         const error = result?.error ?? 'Could not write progress file';
-        setSaveStatus('error');
+        setSaveStatus(result?.conflict ? 'conflict' : 'error');
         setLastSaveError(error);
         throw new Error(error);
       }

@@ -9,6 +9,8 @@ import {
   reconcileFolderWithProgress,
   isListDeletionReminderDue,
   moveAsideDamagedProgress,
+  createFolderPresence,
+  type FolderPresence,
   readProgressBackup,
   readSavedSheets,
   rebuildProgressFromSheets,
@@ -50,6 +52,11 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
   const [progressReadError, setProgressReadError] = useState<string | null>(null);
   const [progressRecovery, setProgressRecovery] = useState<ProgressRecoveryOffer | null>(null);
   const progressRecoveryRef = useRef<ProgressRecoveryOffer | null>(null);
+  // R-47: bumped whenever the progress file on disk is (re)established
+  const [progressEpoch, setProgressEpoch] = useState(0);
+  // R-47: another DCT tab has this folder open
+  const [folderOpenElsewhere, setFolderOpenElsewhere] = useState(false);
+  const folderPresenceRef = useRef<FolderPresence | null>(null);
   progressRecoveryRef.current = progressRecovery;
 
   // Hashing state
@@ -91,6 +98,16 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     setAssetHashes((prev) => ({ ...prev, ...batch }));
   }, []);
 
+  // R-47: answer other tabs asking whether this tab has their folder open
+  useEffect(() => {
+    const presence = createFolderPresence(() => directoryHandleRef.current);
+    folderPresenceRef.current = presence;
+    return () => {
+      presence.close();
+      folderPresenceRef.current = null;
+    };
+  }, []);
+
   // Web Worker cleanup on unmount
   useEffect(() => {
     return () => {
@@ -125,15 +142,22 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
       setDetectedProgress(null);
       setProgressReadError(null);
       setProgressRecovery(null);
+      setFolderOpenElsewhere(false);
       setHashingCompleted(false);
       setHashingProgress(INITIAL_PROGRESS);
       setAssetHashes({});
 
       try {
-        const [scanResult, progressRead]: [
+        const [scanResult, progressRead, openElsewhere]: [
           FolderScanResult,
           Awaited<ReturnType<typeof readProgressFile>>,
-        ] = await Promise.all([scanFolder(handle), readProgressFile(handle)]);
+          boolean,
+        ] = await Promise.all([
+          scanFolder(handle),
+          readProgressFile(handle),
+          folderPresenceRef.current?.isOpenElsewhere(handle) ?? Promise.resolve(false),
+        ]);
+        setFolderOpenElsewhere(openElsewhere);
 
         const loadedProgress = progressRead.document;
         setAssets(scanResult.assets);
@@ -142,6 +166,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         setProgressReadError(progressRead.error ?? null);
         // R-44/R-45: a damaged progress file, or sheets without one, can be recovered
         setProgressRecovery(await findProgressRecovery(handle, progressRead));
+        setProgressEpoch((epoch) => epoch + 1);
 
         if (loadedProgress?.collection_ref) {
           setCollectionRef(loadedProgress.collection_ref);
@@ -438,7 +463,11 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
       }
     }
     setProgressRecovery(null);
+    setProgressEpoch((epoch) => epoch + 1);
   }, []);
+
+  // R-47: the agent chose to work on a folder another tab also has open
+  const ignoreFolderOpenElsewhere = useCallback(() => setFolderOpenElsewhere(false), []);
 
   const resetAll = useCallback(() => {
     if (hashFlushTimerRef.current !== null) {
@@ -457,6 +486,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     setDetectedProgress(null);
     setProgressReadError(null);
     setProgressRecovery(null);
+    setFolderOpenElsewhere(false);
     setHashingProgress(INITIAL_PROGRESS);
     setHashingCompleted(false);
     setAssetHashes({});
@@ -489,7 +519,9 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
         // A refused older list (R-43) leaves the newer loaded list usable
         listErrors.every((error) => error.code === 'STALE_LIST') &&
         // R-44: a damaged progress file must be resolved before tagging can write a new one
-        progressRecovery?.kind !== 'damaged'
+        progressRecovery?.kind !== 'damaged' &&
+        // R-47: another tab has this folder open, until the agent chooses to go on here
+        !folderOpenElsewhere
     );
   }, [
     directoryHandle,
@@ -499,6 +531,7 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     consentedList,
     listErrors,
     progressRecovery,
+    folderOpenElsewhere,
   ]);
 
   return {
@@ -513,6 +546,9 @@ export function useAppPipeline(options?: UseAppPipelineOptions): AppPipeline {
     progressReadError,
     progressRecovery,
     resolveProgressRecovery,
+    progressEpoch,
+    folderOpenElsewhere,
+    ignoreFolderOpenElsewhere,
     reconciliation,
     listDeletionReminder,
     hashingProgress,

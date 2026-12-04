@@ -223,6 +223,14 @@ On resume, the app re-lists the folder: assets that vanished are flagged *missin
 silently dropped); new files appear as *untagged*; an asset whose hash changed since its last
 save is flagged *changed — check tags*.
 
+**One writer (R-47).** The app remembers the progress file's text as it read or last wrote it.
+Before each write it reads the file again; if it differs, another window or program has written
+it, so auto-save stops for the session and the workspace shows a banner — neither copy is
+overwritten. Opening a folder also asks the app's other tabs over a `BroadcastChannel`
+(`dct-open-folders`) whether one has the same folder open (`isSameEntry`); if so, the Start
+screen holds tagging until the agent chooses *Continue in this tab*. Only the directory handle
+is sent, and the channel never leaves the browser.
+
 **Backup and recovery (R-44, R-45).** Before each write, the current progress file is copied to
 `.dct-progress.bak.json`, but only if it is a valid progress document, so a damaged file never
 replaces a good backup. If the folder's progress file cannot be read, the Start screen pauses

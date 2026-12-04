@@ -58,6 +58,7 @@ export const App: React.FC = () => {
     consentedList: pipeline.consentedList,
     collectionRef: pipeline.collectionRef,
     initialProgress: pipeline.detectedProgress,
+    progressEpoch: pipeline.progressEpoch,
   });
 
   const effectiveScreen = pipeline.isReadyForTagging ? currentScreen : 'start';

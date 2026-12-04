@@ -363,9 +363,28 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
                 In-session state
               </span>
             )}
+            {saveStatus === 'conflict' && (
+              <span className="text-rose-700">Auto-save stopped</span>
+            )}
           </div>
         </div>
       </div>
+
+      {/* R-47: someone else changed the progress file; auto-save stopped */}
+      {saveStatus === 'conflict' && (
+        <div
+          data-testid="progress-conflict-banner"
+          role="alert"
+          className="mx-4 mt-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-950"
+        >
+          <p className="font-semibold">The progress file was changed outside this window</p>
+          <p className="mt-0.5">
+            Another DCT window or another program wrote <span className="font-mono">.dct-progress.json</span>.
+            Auto-save has stopped so that neither copy is overwritten; changes made here from now on
+            are not saved. Close the other window, then open the folder again.
+          </p>
+        </div>
+      )}
 
       {/* Tagged people the loaded list no longer allows (R-42): withdrawn, minor, expired */}
       {ineligibleResets.length > 0 && (

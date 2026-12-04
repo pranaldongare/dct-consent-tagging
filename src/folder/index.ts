@@ -8,3 +8,4 @@ export * from './progressWriter';
 export * from './fsHelpers';
 export * from './progressReader';
 export * from './progressRecovery';
+export * from './folderPresence';

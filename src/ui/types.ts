@@ -55,6 +55,11 @@ export interface AppPipeline {
   progressReadError: string | null;
   progressRecovery: ProgressRecoveryOffer | null;
   resolveProgressRecovery: (choice: ProgressRecoveryChoice) => Promise<void>;
+  /** R-47: bumped whenever the progress file on disk is (re)established */
+  progressEpoch: number;
+  /** R-47: another DCT tab has this folder open */
+  folderOpenElsewhere: boolean;
+  ignoreFolderOpenElsewhere: () => void;
   reconciliation: ProgressReconciliationResult | null;
   listDeletionReminder: ListDeletionReminderStatus;
 

@@ -25,6 +25,8 @@ export const StartScreen: React.FC<StartScreenProps> = ({
     progressReadError,
     progressRecovery,
     resolveProgressRecovery,
+    folderOpenElsewhere,
+    ignoreFolderOpenElsewhere,
     reconciliation,
     listDeletionReminder,
   } = pipeline;
@@ -47,6 +49,30 @@ export const StartScreen: React.FC<StartScreenProps> = ({
     <div data-testid="start-screen" className="space-y-6">
       {/* 1. Collection Folder Ingestion */}
       <FolderSection pipeline={pipeline} />
+
+      {/* R-47: the folder is already open in another DCT tab */}
+      {folderOpenElsewhere && (
+        <div
+          data-testid="folder-open-elsewhere"
+          role="alert"
+          className="bg-rose-50 border border-rose-300 rounded-lg p-4 text-xs text-rose-950 space-y-2"
+        >
+          <p className="font-semibold">This folder is already open in another DCT tab</p>
+          <p>
+            Two tabs tagging the same folder would overwrite each other&apos;s progress. Close the
+            other tab and open the folder again here, or continue here if the other tab is no
+            longer in use; this tab stops saving if the other one writes progress.
+          </p>
+          <button
+            type="button"
+            data-testid="folder-open-elsewhere-continue-btn"
+            onClick={ignoreFolderOpenElsewhere}
+            className="px-3 py-1.5 rounded-md text-xs font-medium border bg-white text-slate-800 border-slate-300 hover:bg-slate-50"
+          >
+            Continue in this tab
+          </button>
+        </div>
+      )}
 
       {/* R-44/R-45: damaged or missing progress file */}
       <ProgressRecoveryPanel offer={progressRecovery} onResolve={resolveProgressRecovery} />
