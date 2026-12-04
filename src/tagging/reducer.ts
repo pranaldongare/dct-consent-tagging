@@ -73,7 +73,16 @@ export type TaggingAction =
   | { type: 'SET_ASSET_SEARCH_QUERY'; query: string }
   | { type: 'SET_PERSON_SEARCH_QUERY'; query: string }
   | { type: 'CLEAR_FILTERS' }
-  | { type: 'UNDO' };
+  | { type: 'UNDO' }
+  | { type: 'APPLY_TAG_COPY'; plans: TagCopyPlanInput[] };
+
+/** R-51: one asset's share of a tag copy (see bulkTagging.ts) */
+export interface TagCopyPlanInput {
+  assetId: string;
+  addPersonIds: string[];
+  bystanderCount: number;
+  noPerson: boolean;
+}
 
 function createInitialAssetTagState(
   asset: IngestedAsset,
@@ -199,6 +208,7 @@ const UNDOABLE_ACTIONS: ReadonlySet<TaggingAction['type']> = new Set<TaggingActi
   'DECREMENT_BYSTANDER',
   'TOGGLE_NO_PERSON',
   'CONFIRM_EXTERNAL_REVIEW',
+  'APPLY_TAG_COPY',
 ]);
 
 /** Events after which earlier changes must not be taken back: files changed, saved, removed. */
@@ -744,5 +754,43 @@ function applyTaggingAction(
     case 'UNDO':
       // Handled by taggingReducer
       return state;
+
+    case 'APPLY_TAG_COPY': {
+      // R-51: only adds; the same guards as the single-asset actions
+      const byId = new Map(action.plans.map((plan) => [plan.assetId, plan]));
+      let changed = false;
+      const nextAssets = state.assets.map((asset) => {
+        const plan = byId.get(asset.assetId);
+        if (!plan || asset.state === 'deleted' || asset.presenceStatus === 'missing') {
+          return asset;
+        }
+        if (plan.noPerson) {
+          if (asset.noPerson || asset.personIds.length > 0 || asset.bystanderCount > 0) {
+            return asset;
+          }
+          changed = true;
+          return { ...asset, noPerson: true };
+        }
+        const isSensor = asset.assetType === 'sensor';
+        const personIds = [...asset.personIds];
+        for (const personId of plan.addPersonIds) {
+          if (personIds.includes(personId)) continue;
+          if (isSensor && personIds.length >= 1) break;
+          personIds.push(personId);
+        }
+        const bystanderCount = isSensor
+          ? asset.bystanderCount
+          : clampBystanderCount(Math.max(asset.bystanderCount, plan.bystanderCount));
+        if (
+          personIds.length === asset.personIds.length &&
+          bystanderCount === asset.bystanderCount
+        ) {
+          return asset;
+        }
+        changed = true;
+        return { ...asset, personIds, bystanderCount, noPerson: false };
+      });
+      return changed ? { ...state, assets: nextAssets } : state;
+    }
   }
 }

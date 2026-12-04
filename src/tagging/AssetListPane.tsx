@@ -35,6 +35,10 @@ interface AssetListPaneProps {
   widthPx: number;
   personEligibility?: PersonEligibility;
   onSelectAsset: (assetId: string) => void;
+  /** R-51: while on, a click toggles the asset in the multi-selection instead of opening it */
+  selectionMode?: boolean;
+  bulkSelectedIds?: ReadonlySet<string>;
+  onToggleBulkSelect?: (assetId: string) => void;
   onStatusFilterChange: (filter: TaggingFilterStatus) => void;
   onTypeFilterChange: (filter: TaggingFilterType) => void;
   onSearchQueryChange: (query: string) => void;
@@ -153,10 +157,22 @@ interface AssetListRowProps {
   fixedHeightPx?: number;
   personEligibility?: PersonEligibility;
   onSelectAsset: (assetId: string) => void;
+  /** R-51: shown and toggled in select mode */
+  bulkSelected?: boolean;
+  isActive?: boolean;
 }
 
 const AssetListRow: React.FC<AssetListRowProps> = React.memo(
-  ({ asset, file, isSelected, fixedHeightPx, personEligibility, onSelectAsset }) => {
+  ({
+    asset,
+    file,
+    isSelected,
+    fixedHeightPx,
+    personEligibility,
+    onSelectAsset,
+    bulkSelected,
+    isActive = isSelected,
+  }) => {
     const statusInfo = getAssetStatusInfo(asset, personEligibility);
     const showSecondaryDecisionPills =
       statusInfo.primaryStatus === 'ineligible' ||
@@ -170,18 +186,31 @@ const AssetListRow: React.FC<AssetListRowProps> = React.memo(
         role="option"
         aria-selected={isSelected}
         data-testid={`workspace-asset-item-${asset.assetId}`}
+        data-bulk-selected={bulkSelected === undefined ? undefined : String(bulkSelected)}
         onClick={() => onSelectAsset(asset.assetId)}
         style={fixedHeightPx !== undefined ? { height: `${fixedHeightPx}px` } : undefined}
         className={`w-full text-left px-3 py-2.5 flex items-start space-x-2.5 transition focus:outline-none focus:ring-2 focus:ring-inset focus:ring-slate-900 overflow-hidden ${
-          isSelected ? 'bg-sky-50 border-l-4 border-l-slate-900' : 'hover:bg-slate-50'
+          isActive ? 'bg-sky-50 border-l-4 border-l-slate-900' : 'hover:bg-slate-50'
         }`}
       >
+        {bulkSelected !== undefined && (
+          <span
+            aria-hidden="true"
+            className={`mt-1 w-4 h-4 flex-shrink-0 rounded border flex items-center justify-center text-[10px] ${
+              bulkSelected
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-white border-slate-400 text-transparent'
+            }`}
+          >
+            ✓
+          </span>
+        )}
         <AssetThumbnail asset={asset} file={file} />
 
         <div className="min-w-0 flex-1 space-y-1">
           <div
             className={`text-xs font-mono truncate ${
-              isSelected ? 'font-semibold text-slate-900' : 'text-slate-800'
+              isActive ? 'font-semibold text-slate-900' : 'text-slate-800'
             }`}
             title={asset.assetId}
           >
@@ -240,6 +269,9 @@ export const AssetListPane: React.FC<AssetListPaneProps> = ({
   widthPx,
   personEligibility,
   onSelectAsset,
+  selectionMode = false,
+  bulkSelectedIds,
+  onToggleBulkSelect,
   onStatusFilterChange,
   onTypeFilterChange,
   onSearchQueryChange,
@@ -415,7 +447,8 @@ export const AssetListPane: React.FC<AssetListPaneProps> = ({
       <div
         ref={listRef}
         role={assets.length > 0 ? 'listbox' : undefined}
-        aria-label="Collection assets"
+        aria-multiselectable={selectionMode && assets.length > 0 ? true : undefined}
+        aria-label={selectionMode ? 'Collection assets, select several' : 'Collection assets'}
         data-testid="workspace-asset-list"
         onScroll={isVirtualized ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
         style={isVirtualized ? { paddingTop: `${paddingTop}px`, paddingBottom: `${paddingBottom}px` } : undefined}
@@ -440,10 +473,16 @@ export const AssetListPane: React.FC<AssetListPaneProps> = ({
               key={asset.assetId}
               asset={asset}
               file={fileLookup.get(asset.assetId)}
-              isSelected={asset.assetId === activeAssetId}
+              isSelected={
+                selectionMode
+                  ? Boolean(bulkSelectedIds?.has(asset.assetId))
+                  : asset.assetId === activeAssetId
+              }
+              isActive={asset.assetId === activeAssetId}
+              bulkSelected={selectionMode ? Boolean(bulkSelectedIds?.has(asset.assetId)) : undefined}
               fixedHeightPx={isVirtualized ? VIRTUAL_ROW_HEIGHT_PX : undefined}
               personEligibility={personEligibility}
-              onSelectAsset={onSelectAsset}
+              onSelectAsset={selectionMode && onToggleBulkSelect ? onToggleBulkSelect : onSelectAsset}
             />
           ))
         )}

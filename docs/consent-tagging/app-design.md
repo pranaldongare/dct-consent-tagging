@@ -64,7 +64,7 @@ The main screen. Three panes:
 |---|---|---|
 | Left — asset list | A thumbnail (images, first video frame) or a type icon, the path, and a status chip: *untagged*, *tagged (n)*, *bystander*, *no person*, *error*. Filter by status and type. Progress "34 of 120 done". | Click to open; `↑` `↓` to move |
 | Centre — viewer | The viewer for the asset's type (§3.1), with path, type, capture time and its source, size, and duration for media | `←` `→` previous / next asset; `Space` play / pause for media; `+` `−` `0` zoom for images |
-| Right — people | Search box over the list (name, contact hint). Results with a **Select** button; not-selectable rows greyed with the reason (*minor*, *consent expired 3 Nov*). Selected people as chips with ✕. **Others in this asset** stepper (0–20). **No person in this asset** toggle. | `/` focus search; `Enter` select first match; `n` toggle no person; `b` add one bystander; Ctrl+Z undo (R-50) |
+| Right — people | Search box over the list (name, contact hint). Results with a **Select** button; not-selectable rows greyed with the reason (*minor*, *consent expired 3 Nov*). Selected people as chips with ✕. **Others in this asset** stepper (0–20). **No person in this asset** toggle. | `/` focus search; `Enter` select first match; `n` toggle no person; `b` add one bystander; `c` copy tags from previous asset (R-51); Ctrl+Z undo (R-50) |
 
 Rules the screen enforces (they mirror the validator so errors are prevented, not just reported):
 selecting a person twice is impossible; "No person" disables selection and the stepper, and

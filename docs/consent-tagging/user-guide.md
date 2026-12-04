@@ -64,6 +64,7 @@ The workspace has three resizable panes:
   - Search participants by **display name** or **contact hint**. Click **Select** to add a person chip (`✕` removes a person prior to final export).
   - **Others in this asset (0–20)**: Records anyone who appears in the asset who is not on the consented list or cannot be identified.
   - **No person in this asset**: Mutually exclusive with selected people and bystanders; marks empty rooms or environmental sensor traces as *done*.
+  - **Tagging several assets at once**: tag one asset, click **Select several** above the panes, pick the other assets in the list (a click now toggles an asset), then **Add tags of … to selected**. Copying only adds people and raises bystander counts; it never removes anything. People not selectable for an asset (for example, consent expired before it was captured) are skipped, and the line next to the buttons says how many. **Undo** takes back the whole copy.
   - **Sensor recordings** take one person, the wearer: once you select them, nobody else can be selected, and there is no bystander count. A sensor tagged with more (from older progress) shows a warning; remove the extra tags.
   - Assets with **only bystanders** and no consented person are never *done* and display *bystander only — delete this file*.
   - **Tag no longer eligible**: if you load a newer consented list and someone you already tagged is not on it (usually because they withdrew consent), is now marked as a minor, or has a consent that expired before the file was captured, their chip turns red and shows the reason, the asset shows *tag not eligible — reset tags*, and a red banner above the panes counts the affected assets. Use **Reset tags…** in the people panel for one asset, or **Reset all…** in the banner, and confirm. Each such tag is removed and counted as one bystander, because the person is still in the file. The asset is then held until you redact or delete it (see §5). If nobody else was tagged, it becomes *bystander only — delete this file*.
@@ -82,6 +83,7 @@ Progress is written atomically to `.dct-progress.json` (identifiers only) within
 | Inside search box | `Escape` | Clear search query, then blur search box |
 | Bystanders | `b` | Increment bystander count by 1 (up to 20) |
 | Empty asset | `n` | Toggle **No person in this asset** |
+| Copy tags | `c` | Add the previous asset's tags to the open one (only adds; people not selectable for this asset are skipped) |
 | Undo | `Ctrl+Z` / `Cmd+Z` | Undo the last tagging change (also the **Undo** button in the top bar; up to 50 changes, cleared after a save holds assets, a redaction, a deletion or opening another folder) |
 | Pane splitters | `←` / `→` / `Home` / `End` | Resize left or right pane via keyboard when separator is focused |
 

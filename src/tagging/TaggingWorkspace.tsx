@@ -7,7 +7,14 @@ import { AssetListPane } from './AssetListPane';
 import { PeoplePanel } from './PeoplePanel';
 import { getIneligibleTags } from './selectors';
 import type { TaggingWorkspaceController } from './useTaggingWorkspace';
-import type { TaggingFilterStatus, TaggingFilterType } from './types';
+import type { AssetTagState, TaggingFilterStatus, TaggingFilterType } from './types';
+import {
+  TAG_COPY_SKIP_LABELS,
+  hasTagsToCopy,
+  planTagCopy,
+  previousAsset,
+  type TagCopyResult,
+} from './bulkTagging';
 
 interface TaggingWorkspaceProps {
   controller: TaggingWorkspaceController;
@@ -126,6 +133,52 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     [dispatch]
   );
 
+  // R-51: copy tags to several assets, or from the previous one
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+
+  const toggleBulkSelect = useCallback((assetId: string) => {
+    setBulkSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(assetId)) next.delete(assetId);
+      else next.add(assetId);
+      return next;
+    });
+  }, []);
+
+  const applyTagCopy = useCallback(
+    (source: AssetTagState, targets: AssetTagState[]) => {
+      if (!consentedList) return;
+      if (!hasTagsToCopy(source)) {
+        setBulkMessage(`${source.assetId} has no tags to copy.`);
+        return;
+      }
+      const result = planTagCopy(source, targets, consentedList);
+      if (result.plans.length > 0) {
+        dispatch({ type: 'APPLY_TAG_COPY', plans: result.plans });
+      }
+      setBulkMessage(describeTagCopy(source.assetId, result));
+    },
+    [consentedList, dispatch]
+  );
+
+  const applyToSelected = useCallback(() => {
+    if (!activeAsset) return;
+    const targets = state.assets.filter((asset) => bulkSelectedIds.has(asset.assetId));
+    applyTagCopy(activeAsset, targets);
+  }, [activeAsset, applyTagCopy, bulkSelectedIds, state.assets]);
+
+  const copyFromPrevious = useCallback(() => {
+    if (!activeAsset) return;
+    const source = previousAsset(filteredAssets, activeAsset.assetId);
+    if (!source) {
+      setBulkMessage('There is no previous asset in the list to copy from.');
+      return;
+    }
+    applyTagCopy(source, [activeAsset]);
+  }, [activeAsset, applyTagCopy, filteredAssets]);
+
   const goToPrevAsset = useCallback(() => {
     if (activeFilteredIndex > 0) {
       const target = filteredAssets[activeFilteredIndex - 1];
@@ -240,6 +293,14 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
             dispatch({ type: 'INCREMENT_BYSTANDER', assetId: activeAsset.assetId });
           }
           break;
+        case 'c':
+        case 'C':
+          // R-51: copy tags from the previous asset in the list
+          if (activeAsset) {
+            e.preventDefault();
+            copyFromPrevious();
+          }
+          break;
       }
     };
 
@@ -257,7 +318,7 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
       window.removeEventListener('keyup', handleKeyUp, { capture: true });
     };
-  }, [activeAsset, dispatch, goToPrevAsset, goToNextAsset]);
+  }, [activeAsset, copyFromPrevious, dispatch, goToPrevAsset, goToNextAsset]);
 
   // Pane drag-resize handlers (app-design.md §2.5)
   useEffect(() => {
@@ -412,6 +473,85 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
         </div>
       )}
 
+      {/* R-51: copy tags to several assets, or from the previous asset */}
+      <div
+        data-testid="bulk-tag-bar"
+        className="mx-4 mt-3 flex flex-wrap items-center gap-2 text-xs"
+      >
+        <button
+          type="button"
+          data-testid="copy-previous-btn"
+          onClick={copyFromPrevious}
+          disabled={!activeAsset || activeFilteredIndex <= 0}
+          title="Add the previous asset's tags to this one (c)"
+          className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          Copy tags from previous (c)
+        </button>
+        <button
+          type="button"
+          data-testid="select-mode-btn"
+          aria-pressed={selectionMode}
+          onClick={() => {
+            setSelectionMode((on) => !on);
+            setBulkSelectedIds(new Set());
+          }}
+          className={`px-2.5 py-1 rounded border font-medium ${
+            selectionMode
+              ? 'bg-slate-900 text-white border-slate-900'
+              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+          }`}
+        >
+          {selectionMode ? 'Done selecting' : 'Select several'}
+        </button>
+        {selectionMode && (
+          <>
+            <span data-testid="bulk-selected-count" className="text-slate-700">
+              {bulkSelectedIds.size} selected
+            </span>
+            <button
+              type="button"
+              data-testid="bulk-select-shown-btn"
+              onClick={() => setBulkSelectedIds(new Set(filteredAssets.map((a) => a.assetId)))}
+              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            >
+              Select all shown
+            </button>
+            <button
+              type="button"
+              data-testid="bulk-clear-btn"
+              onClick={() => setBulkSelectedIds(new Set())}
+              disabled={bulkSelectedIds.size === 0}
+              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              data-testid="bulk-apply-btn"
+              onClick={applyToSelected}
+              disabled={!activeAsset || bulkSelectedIds.size === 0}
+              className="px-2.5 py-1 rounded border border-sky-700 bg-sky-700 text-white font-medium hover:bg-sky-800 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Add tags of {activeAsset?.assetId ?? 'the open asset'} to selected
+            </button>
+          </>
+        )}
+        {bulkMessage && (
+          <span data-testid="bulk-result" role="status" className="text-slate-700">
+            {bulkMessage}{' '}
+            <button
+              type="button"
+              onClick={() => setBulkMessage(null)}
+              className="underline text-slate-600"
+              aria-label="Dismiss"
+            >
+              ok
+            </button>
+          </span>
+        )}
+      </div>
+
       {/* Tagged people the loaded list no longer allows (R-42): withdrawn, minor, expired */}
       {ineligibleResets.length > 0 && (
         <div
@@ -489,6 +629,9 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
           widthPx={leftWidth}
           personEligibility={personEligibility}
           onSelectAsset={handleSelectAsset}
+          selectionMode={selectionMode}
+          bulkSelectedIds={bulkSelectedIds}
+          onToggleBulkSelect={toggleBulkSelect}
           onStatusFilterChange={(filter: TaggingFilterStatus) =>
             dispatch({ type: 'SET_STATUS_FILTER', filter })
           }
@@ -634,3 +777,22 @@ export const TaggingWorkspace: React.FC<TaggingWorkspaceProps> = ({
     </div>
   );
 };
+
+/** R-51: what a tag copy did, with asset paths and counts only (no names). */
+function describeTagCopy(sourceId: string, result: TagCopyResult): string {
+  const parts = [`Added tags of ${sourceId} to ${result.plans.length} asset(s).`];
+  const bySkip = new Map<string, number>();
+  for (const skip of result.skipped) {
+    if (skip.reason === 'source') continue;
+    const label = TAG_COPY_SKIP_LABELS[skip.reason];
+    bySkip.set(label, (bySkip.get(label) ?? 0) + 1);
+  }
+  for (const [label, count] of bySkip) parts.push(`${count} skipped: ${label}.`);
+  const notAdded = result.notAdded.reduce((n, entry) => n + entry.personIds.length, 0);
+  if (notAdded > 0) {
+    parts.push(
+      `${notAdded} person tag(s) not added: not selectable at that capture time, or the sensor already has its wearer.`
+    );
+  }
+  return parts.join(' ');
+}
